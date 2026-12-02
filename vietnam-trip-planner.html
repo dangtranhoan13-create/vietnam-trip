@@ -431,8 +431,7 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 .vault .shot{width:100%;border-radius:12px;border:1px solid var(--line);margin-bottom:10px;background:#fff;padding:4px}
 .vault-group{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--panel-2)}
 .vault-group-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
-.file-btn{display:inline-flex;cursor:pointer}
-.file-btn input{display:none}
+.sr-file{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .tile-prog{height:8px;background:var(--panel-2);border-radius:999px;overflow:hidden;margin:8px 0;border:1px solid var(--line)}
 .tile-prog i{display:block;height:100%;background:var(--accent);width:0%;transition:width .2s}
 .toast{position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:0 10px 28px rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:3000;max-width:calc(100vw - 32px);text-align:center}
@@ -481,7 +480,8 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
         </div>
       </details>
     </div>
-    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <input type="file" id="importFile" accept=".json,application/json" class="sr-file">
+    <input type="file" id="ticketPicker" multiple class="sr-file">
   </div>
 </header>
 <div id="mTripDrawer"></div>
@@ -537,7 +537,7 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
    Model
    ========================================================= */
 const STORE_KEY = 'vn-trip-planner-2026-v1';
-const APP_BUILD = 'v7';
+const APP_BUILD = 'v8';
 const TYPES = {
   flight:   {icon:'✈️', label:'Flight',    cat:'transport', move:true, color:'#2563eb', dash:'8 8'},
   bus:      {icon:'🚌', label:'Bus',       cat:'transport', move:true, color:'#0891b2'},
@@ -964,10 +964,14 @@ async function pushCloud(){
   }
 }
 async function uploadFileCloud(att, blob){
-  if(!syncState.fb || !syncState.cfg || !navigator.onLine) return false;
+  if(!syncState.fb || !syncState.fb.storage || !syncState.cfg || !syncState.cfg.storageBucket || !navigator.onLine) return false;
   const pin = pinId(syncState.cfg.pin);
   const path = `trips/${pin}/${att.id}`;
-  await syncState.fb.storage.ref(path).put(blob, {contentType: att.type || blob.type || 'application/octet-stream'});
+  const task = syncState.fb.storage.ref(path).put(blob, {contentType: att.type || blob.type || 'application/octet-stream'});
+  await Promise.race([
+    task,
+    new Promise((_, rej) => setTimeout(() => { try{ task.cancel(); }catch(e){} rej(new Error('Storage upload timeout')); }, 12000)),
+  ]);
   att.storagePath = path;
   try{ att.url = await syncState.fb.storage.ref(path).getDownloadURL(); }catch(e){}
   return true;
@@ -999,7 +1003,7 @@ async function downloadFileCloud(att){
   if(att.url){
     try{ const res = await fetch(att.url); if(res.ok) return await res.blob(); }catch(e){}
   }
-  if(syncState.fb && att.storagePath){
+  if(syncState.fb && syncState.fb.storage && att.storagePath){
     const url = await syncState.fb.storage.ref(att.storagePath).getDownloadURL();
     att.url = url;
     const res = await fetch(url); if(res.ok) return await res.blob();
@@ -1031,7 +1035,15 @@ async function connectSync(cfg, opts={}){
     });
     syncState.fbKey = nextKey;
   }
-  syncState.fb = { db: firebase.firestore(), storage: firebase.storage() };
+  let storage = null;
+  try{
+    if(cfg.storageBucket){
+      storage = firebase.storage();
+      if(storage.setMaxUploadRetryTime) storage.setMaxUploadRetryTime(10000);
+      if(storage.setMaxOperationRetryTime) storage.setMaxOperationRetryTime(10000);
+    }
+  }catch(e){}
+  syncState.fb = { db: firebase.firestore(), storage };
   syncState.cfg = Object.assign({}, cfg, {pin});
   saveSyncCfg(syncState.cfg);
   const ref = syncState.fb.db.collection('trips').doc(pin);
@@ -1163,30 +1175,56 @@ function grabUrl(p){
 async function addTicketFiles(itemId, files){
   const it = S.items.find(i => i.id === itemId); if(!it) return;
   it.attachments = it.attachments || [];
+  toast(`Saving ${files.length} file${files.length>1?'s':''}…`, 2500);
+  const pendingCloud = [];
   let added = 0;
   for(const rawFile of files){
-    const blob = await prepareTicketBlob(rawFile);
-    const id = 'f' + uid() + uid();
-    const mime = blob.type || rawFile.type || 'application/octet-stream';
-    const thumb = await makeThumb(blob);
-    const att = {id, name:rawFile.name, type:mime, size:blob.size, createdAt:Date.now(), thumb};
-    await filePut(id, {blob, meta:att});
-    try{ await uploadFileCloud(att, blob); }catch(e){ console.warn('cloud upload', e); }
-    it.attachments.push(att);
-    added++;
+    try{
+      const prepared = await prepareTicketBlob(rawFile);
+      const mime = prepared.type || rawFile.type || (/\.pdf$/i.test(rawFile.name) ? 'application/pdf' : 'application/octet-stream');
+      /* Materialize into a standalone Blob so Android content:// File handles always save cleanly in IndexedDB. */
+      const buf = await prepared.arrayBuffer();
+      const safeBlob = new Blob([buf], {type: mime});
+      const id = 'f' + uid() + uid();
+      let thumb = '';
+      try{ thumb = await makeThumb(safeBlob); }catch(e){}
+      const att = {id, name:rawFile.name || 'ticket', type:mime, size:safeBlob.size, createdAt:Date.now(), thumb};
+      await filePut(id, {blob:safeBlob, meta:att});
+      it.attachments.push(att);
+      pendingCloud.push({att, blob:safeBlob});
+      added++;
+    }catch(err){
+      console.error('attach ticket failed', err);
+      toast('Could not attach file: ' + (err && err.message ? err.message : 'read error'), 4000);
+    }
   }
+  if(!added) return;
   save(); renderAll();
   if($('#editor').open && (editingId === itemId || $('#editForm').dataset.newId === itemId)) refreshAttachList(itemId);
   if($('#vault').open && openVaultItemId === itemId) openVault(itemId);
   if(ui.mapPlaceId) openMapSheet(ui.mapPlaceId);
-  if(added) toast(`Saved ${added} ticket${added>1?'s':''} offline${syncState.fb && navigator.onLine ? ' & cloud' : ''} ✔`);
+  toast(`Saved ${added} ticket${added>1?'s':''} offline ✔`);
+  /* Upload to Firebase Storage in background so slow/disabled Storage never blocks phone attachments. */
+  if(pendingCloud.length && syncState.fb && syncState.fb.storage && navigator.onLine){
+    (async () => {
+      let synced = 0;
+      for(const p of pendingCloud){
+        try{ if(await uploadFileCloud(p.att, p.blob)) synced++; }catch(e){ console.warn('cloud ticket upload skipped', e); }
+      }
+      if(synced > 0){
+        save(); renderAll();
+        if($('#editor').open && editingId === itemId) refreshAttachList(itemId);
+        toast(`Ticket${synced>1?'s':''} synced to cloud ☁️`);
+      }
+    })();
+  }
 }
 async function removeTicket(itemId, fileId){
   const it = S.items.find(i => i.id === itemId); if(!it) return;
   const target = (it.attachments||[]).find(a => a.id === fileId);
   it.attachments = (it.attachments||[]).filter(a => a.id !== fileId);
   try{ await fileDel(fileId); }catch(e){}
-  if(target && target.storagePath && syncState.fb && navigator.onLine){
+  if(target && target.storagePath && syncState.fb && syncState.fb.storage && navigator.onLine){
     try{ await syncState.fb.storage.ref(target.storagePath).delete(); }catch(e){}
   }
   save(); renderAll();
@@ -1229,7 +1267,7 @@ async function openVault(itemId){
   const list = attOf(it);
   body.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px">
     <div><h3>🎫 ${esc(it.title)}</h3><p class="muted" style="margin:2px 0 0">${fmtDay(it.date)}${it.time ? ' · ' + esc(it.time) : ''}${it.booking ? ' · Ref: <b>' + esc(it.booking) + '</b>' : ''}</p></div>
-    <label class="btn sm primary file-btn">+ Attach<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${itemId}"></label>
+    <button type="button" class="btn sm primary" data-action="pick-ticket" data-id="${itemId}">+ Attach</button>
   </div>`;
   if(!list.length){
     const empty = document.createElement('div');
@@ -1553,7 +1591,7 @@ function renderTickets(el){
           </div>
           <div style="display:flex;gap:4px;flex:none">
             <button class="btn sm primary" data-action="view-tickets" data-id="${it.id}">View (${attOf(it).length})</button>
-            <label class="btn sm file-btn" title="Attach another file">+📎<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>
+            <button type="button" class="btn sm" data-action="pick-ticket" data-id="${it.id}" title="Attach another file">+📎</button>
           </div>
         </div>
         ${attOf(it).map(a => `<div class="att" style="margin:0;background:var(--panel-2)">
@@ -1572,7 +1610,7 @@ function renderTickets(el){
       return `<div class="tix-qrow">
         <span style="font-size:18px">${t.icon}</span>
         <div class="grow"><div class="kicker" style="font-size:10px">Day ${dayNo(it.date)} · ${fmtShort(it.date)} ${esc(it.time)}</div><b>${esc(it.title)}</b></div>
-        <label class="btn sm primary file-btn">+ Attach<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>
+        <button type="button" class="btn sm primary" data-action="pick-ticket" data-id="${it.id}">+ Attach</button>
       </div>`;
     }).join('') + `</div></div>`;
   }
@@ -1637,8 +1675,8 @@ function renderDetail(el){
       <div class="item-actions">
         ${attOf(it).length
           ? `<button class="btn sm primary" data-action="view-tickets" data-id="${it.id}" title="View attached tickets">🎫 ${attOf(it).length > 1 ? 'Tickets ('+attOf(it).length+')' : 'Ticket'}</button>
-             <label class="btn sm file-btn" title="Attach another photo or PDF">+📎<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>`
-          : `<label class="btn sm file-btn" title="Attach boarding pass, screenshot, or PDF">+🎫 PDF/Photo<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>`}
+             <button type="button" class="btn sm" data-action="pick-ticket" data-id="${it.id}" title="Attach another photo or PDF">+📎</button>`
+          : `<button type="button" class="btn sm" data-action="pick-ticket" data-id="${it.id}" title="Attach boarding pass, screenshot, or PDF">+🎫 PDF/Photo</button>`}
         ${destPlace(it) ? `<a class="btn sm" href="${mapsUrl(destPlace(it))}" target="_blank" rel="noopener" title="Navigate with Google Maps">🗺️ Nav</a>
         <a class="btn sm" href="${grabUrl(destPlace(it))}" title="Open in Grab">🚕</a>` : ''}
         <button class="btn sm" data-action="edit-item" data-id="${it.id}" title="Edit item">✏️ Edit</button>
@@ -1761,7 +1799,7 @@ function openMapSheet(placeId){
           <span>${t.icon}</span>
           <div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.title)}</b>
             <small class="muted">Day ${dayNo(it.date)} · ${esc(it.time || 'Anytime')}${it.booking ? ' · 🎫 ' + esc(it.booking) : ''}</small></div>
-          ${hasTix ? `<button class="btn sm primary" data-action="view-tickets" data-id="${it.id}">🎫</button>` : `<label class="btn sm file-btn" title="Attach ticket/PDF">+🎫<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>`}
+          ${hasTix ? `<button class="btn sm primary" data-action="view-tickets" data-id="${it.id}">🎫</button>` : `<button type="button" class="btn sm" data-action="pick-ticket" data-id="${it.id}" title="Attach ticket/PDF">+🎫</button>`}
           <button class="btn sm ghost" data-action="edit-item" data-id="${it.id}" title="Edit">✏️</button>
         </div>`;
       }).join('') : `<div class="hint">No scheduled items at this spot yet.</div>`}
@@ -2211,9 +2249,7 @@ function openEditor(id, preset){
     <label class="f full">Notes<textarea name="note" rows="3">${esc(it.note)}</textarea></label>
     <fieldset class="full"><legend>🎫 Tickets & screenshots</legend>
       <div id="attBox" class="att-list"></div>
-      <label class="btn file-btn" style="margin-top:8px">+ Attach photo / PDF
-        <input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}">
-      </label>
+      <button type="button" class="btn" style="margin-top:8px" data-action="pick-ticket" data-id="${it.id}">+ Attach photo / PDF</button>
       <p class="hint">Works offline. Files sync to Firebase Storage when Cloud sync is connected.</p>
     </fieldset>
     <fieldset class="full"><legend>💰 Cost</legend><div class="form-grid">
@@ -2529,6 +2565,14 @@ document.addEventListener('click', e => {
       if(confirm('Delete this item?')){ S.items = S.items.filter(i => i.id !== editingId); save(); $('#editForm').dataset.draft=''; $('#editor').close(); renderAll(); }
       break;
     case 'fab-add': openEditor(null, {date:ui.day, type:'activity'}); break;
+    case 'pick-ticket': {
+      ui.attachItemId = id || editingId;
+      const pk = $('#ticketPicker');
+      if(pk && ui.attachItemId){
+        pk.value = '';
+        pk.click();
+      }
+      break; }
     case 'view-tickets': openVault(id); break;
     case 'all-tickets':
       if($('#vault').open){ cleanupVaultUrls(); openVaultItemId = null; $('#vault').close(); }
@@ -2665,14 +2709,15 @@ function applyBind(el){
   save();
 }
 document.addEventListener('input', e => { if(e.target.dataset && e.target.dataset.bind) applyBind(e.target); });
-document.addEventListener('change', e => {
-  if(e.target.matches && e.target.matches('input[data-attach="ticket"]')){
-    const itemId = e.target.dataset.id || editingId;
-    const files = [...e.target.files];
-    e.target.value = '';
-    if(itemId && files.length) addTicketFiles(itemId, files);
-    return;
+$('#ticketPicker').addEventListener('change', async e => {
+  const itemId = ui.attachItemId || editingId;
+  const files = [...(e.target.files || [])];
+  if(itemId && files.length){
+    await addTicketFiles(itemId, files);
   }
+  e.target.value = '';
+});
+document.addEventListener('change', e => {
   if(!(e.target.dataset && e.target.dataset.bind)) return;
   applyBind(e.target);
   const region = e.target.closest('#sidebar, #detail, .view');
