@@ -1,5 +1,5 @@
 /* Vietnam Trip Planner — offline app shell + normalized map tile cache */
-const SHELL = 'vn-trip-shell-v4';
+const SHELL = 'vn-trip-shell-v6';
 const TILES = 'vn-trip-tiles-v2';
 const SHELL_URLS = [
   './',
@@ -19,7 +19,10 @@ const SHELL_URLS = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL);
-    await Promise.allSettled(SHELL_URLS.map(u => cache.add(u)));
+    await Promise.allSettled(SHELL_URLS.map(u => {
+      const req = u.startsWith('http') ? u : new Request(u, {cache:'reload'});
+      return cache.add(req);
+    }));
     self.skipWaiting();
   })());
 });
@@ -99,7 +102,7 @@ self.addEventListener('fetch', event => {
   if(req.mode === 'navigate'){
     event.respondWith((async () => {
       try{
-        const res = await fetch(req);
+        const res = await fetch(req, {cache:'no-cache'});
         if(res && res.ok){
           const cache = await caches.open(SHELL);
           const u = new URL(req.url);

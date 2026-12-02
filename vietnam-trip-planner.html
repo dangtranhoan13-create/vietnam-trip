@@ -18,41 +18,60 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <style>
 :root{
-  --bg:#f3efe6; --panel:#ffffff; --panel-2:#faf8f3; --ink:#1c2626; --muted:#667272; --line:#e5dfd2;
-  --accent:#0f766e; --accent-ink:#ffffff; --accent-soft:#e3f1ee; --warn:#b45309; --warn-soft:#fdf2e2;
-  --danger:#b42318; --shadow:0 1px 2px rgba(20,30,30,.06),0 8px 24px rgba(20,30,30,.06);
+  --bg:#f2f5f4; --bg-glow:radial-gradient(ellipse 95% 42% at 50% -12%, rgba(15,118,110,.11), transparent 70%);
+  --panel:#ffffff; --panel-2:#eef3f2; --panel-glass:rgba(255,255,255,.86);
+  --ink:#14201f; --muted:#5f6f6e; --line:rgba(20,32,31,.11);
+  --accent:#0f766e; --accent-ink:#ffffff; --accent-soft:rgba(15,118,110,.12); --warn:#b45309; --warn-soft:#fef3c7;
+  --danger:#b42318; --shadow:0 1px 2px rgba(15,30,30,.05),0 8px 24px rgba(15,30,30,.06);
   --c-transport:#2563eb; --c-stay:#7c3aed; --c-food:#ea580c; --c-activity:#0f766e; --c-other:#64748b;
-  --radius:14px;
+  --radius:14px; --topbar-h:58px;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#121817; --panel:#1a2221; --panel-2:#1f2928; --ink:#e7eeec; --muted:#93a3a0; --line:#2c3836;
-    --accent:#2dd4bf; --accent-ink:#06201d; --accent-soft:#16312e; --warn:#fbbf24; --warn-soft:#2e2614;
-    --danger:#f87171; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
+    --bg:#0b1111; --bg-glow:radial-gradient(ellipse 95% 42% at 50% -12%, rgba(45,212,191,.13), transparent 72%);
+    --panel:#131c1b; --panel-2:#192423; --panel-glass:rgba(19,28,27,.86);
+    --ink:#eaf1ef; --muted:#8fa39f; --line:rgba(148,179,174,.14);
+    --accent:#2dd4bf; --accent-ink:#05201d; --accent-soft:rgba(45,212,191,.14); --warn:#fbbf24; --warn-soft:rgba(251,191,36,.13);
+    --danger:#f87171; --shadow:0 2px 6px rgba(0,0,0,.35),0 10px 28px rgba(0,0,0,.28);
   }
 }
 :root[data-theme="dark"]{
-  --bg:#121817; --panel:#1a2221; --panel-2:#1f2928; --ink:#e7eeec; --muted:#93a3a0; --line:#2c3836;
-  --accent:#2dd4bf; --accent-ink:#06201d; --accent-soft:#16312e; --warn:#fbbf24; --warn-soft:#2e2614;
-  --danger:#f87171; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
+  --bg:#0b1111; --bg-glow:radial-gradient(ellipse 95% 42% at 50% -12%, rgba(45,212,191,.13), transparent 72%);
+  --panel:#131c1b; --panel-2:#192423; --panel-glass:rgba(19,28,27,.86);
+  --ink:#eaf1ef; --muted:#8fa39f; --line:rgba(148,179,174,.14);
+  --accent:#2dd4bf; --accent-ink:#05201d; --accent-soft:rgba(45,212,191,.14); --warn:#fbbf24; --warn-soft:rgba(251,191,36,.13);
+  --danger:#f87171; --shadow:0 2px 6px rgba(0,0,0,.35),0 10px 28px rgba(0,0,0,.28);
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--ink);font:14px/1.45 "Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif}
+body{background-color:var(--bg);background-image:var(--bg-glow);background-attachment:fixed;color:var(--ink);font:14px/1.45 "Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3{margin:0;line-height:1.2}
 .muted{color:var(--muted)}
 .kicker{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
 
 /* ---------- top bar ---------- */
-.topbar{height:60px;display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1000}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;white-space:nowrap}
-.brand .logo{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:18px}
-.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
-.tab{border:0;background:transparent;padding:8px 12px;border-radius:999px;cursor:pointer;color:var(--muted);font-weight:600;white-space:nowrap}
-.tab:hover{background:var(--panel-2);color:var(--ink)}
-.tab.on{background:var(--accent-soft);color:var(--accent)}
-.btn{border:1px solid var(--line);background:var(--panel);padding:8px 12px;border-radius:10px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.topbar{min-height:58px;background:var(--panel-glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1000}
+.topbar-row{display:flex;align-items:center;gap:12px;padding:8px 14px;max-width:1680px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;white-space:nowrap;cursor:pointer;min-width:0}
+.brand .logo{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#0d9488);color:var(--accent-ink);display:grid;place-items:center;font-size:16px;flex:none;box-shadow:0 2px 8px rgba(15,118,110,.28)}
+.brand-info{display:flex;flex-direction:column;min-width:0;line-height:1.15}
+.brand-title{font-size:14px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
+.brand-meta{display:none;font-size:10.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.primary-tabs{display:flex;align-items:center;gap:3px;padding:3px;background:var(--panel-2);border:1px solid var(--line);border-radius:12px}
+.primary-tabs .tab{border:0;background:transparent;padding:7px 13px;border-radius:9px;cursor:pointer;color:var(--muted);font-weight:700;font-size:13px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .15s,color .15s,box-shadow .15s}
+.primary-tabs .tab:hover{color:var(--ink)}
+.primary-tabs .tab.on{background:var(--accent);color:var(--accent-ink);box-shadow:0 2px 10px rgba(15,118,110,.26)}
+.tab-cnt{font-style:normal;font-size:10px;font-weight:800;padding:1px 5px;border-radius:999px;background:var(--accent-soft);color:var(--accent);line-height:1.25}
+.primary-tabs .tab.on .tab-cnt{background:rgba(0,0,0,.22);color:var(--accent-ink)}
+.sec-tabs{display:flex;align-items:center;gap:2px;margin-left:auto}
+.sec-tabs .tab{border:0;background:transparent;padding:7px 10px;border-radius:9px;cursor:pointer;color:var(--muted);font-weight:600;font-size:12.5px;white-space:nowrap}
+.sec-tabs .tab:hover{background:var(--panel-2);color:var(--ink)}
+.sec-tabs .tab.on{background:var(--accent-soft);color:var(--accent)}
+.top-acts{display:flex;align-items:center;gap:6px;flex:none}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 11px;border-radius:10px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:5px;transition:border-color .15s,background .15s}
+a.btn{color:var(--ink);text-decoration:none}
+a.btn.primary{color:var(--accent-ink)}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn.ghost{border-color:transparent;background:transparent}
@@ -61,7 +80,7 @@ h1,h2,h3{margin:0;line-height:1.2}
 .menu{position:relative}
 .menu>summary{list-style:none}
 .menu>summary::-webkit-details-marker{display:none}
-.menu-list{position:absolute;right:0;top:44px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;min-width:240px;z-index:2000}
+.menu-list{position:absolute;right:0;top:40px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;min-width:240px;z-index:2000}
 .menu-list button{display:flex;width:100%;text-align:left;gap:10px;border:0;background:transparent;padding:9px 10px;border-radius:8px;cursor:pointer}
 .menu-list button:hover{background:var(--panel-2)}
 .menu-list small{display:block;color:var(--muted);font-weight:400}
@@ -71,36 +90,29 @@ h1,h2,h3{margin:0;line-height:1.2}
 .view.on{display:block}
 
 /* ---------- plan view ---------- */
-#view-plan.on{display:grid;grid-template-columns:310px 390px 1fr;height:calc(100vh - 60px)}
+#view-plan.on{display:grid;grid-template-columns:300px 390px 1fr;height:calc(100vh - var(--topbar-h))}
 #planMapSlot{position:relative;height:100%;min-height:360px}
-#view-map.on{display:flex;flex-direction:column;height:calc(100vh - 60px);position:relative}
+#view-map.on{display:flex;flex-direction:column;height:calc(100vh - var(--topbar-h));position:relative}
 .map-stage{position:relative;flex:1;min-height:0;width:100%;height:100%}
 #map{height:100%;width:100%;min-height:320px;background:#e6f4f1}
 #map.map-cute .leaflet-tile-pane{filter:saturate(1.35) brightness(1.03) contrast(.96) hue-rotate(-6deg)}
 .map-off{height:100%;display:grid;place-items:center;color:var(--muted);padding:24px;text-align:center}
 
-/* mobile compact header + sticky day strip (hidden on desktop) */
+/* mobile compact drawer + sticky day strip (hidden on desktop) */
 .m-plan-top{display:none}
-.m-trip-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:linear-gradient(135deg,var(--accent) 0%,#115e59 100%);color:#fff;cursor:pointer}
-.m-trip-bar .grow{flex:1;min-width:0}
-.m-trip-bar b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.m-trip-bar small{opacity:.88;font-size:11.5px}
-.m-trip-pill{background:rgba(255,255,255,.18);padding:4px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
-.m-trip-expand{padding:12px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
-.day-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:60px;z-index:900;-webkit-overflow-scrolling:touch}
+.m-trip-expand{padding:11px 14px;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:var(--shadow)}
+.day-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:7px 12px;background:var(--panel-glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);position:sticky;top:var(--topbar-h);z-index:900;-webkit-overflow-scrolling:touch}
 .day-strip::-webkit-scrollbar{display:none}
-.dpill{flex:none;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);border-radius:12px;padding:6px 11px;cursor:pointer;text-align:left;min-width:68px;transition:all .15s}
-.dpill span{display:block;font-size:10px;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:.04em}
-.dpill b{display:block;font-size:12.5px}
-.dpill.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 4px 12px rgba(15,118,110,.25)}
-.dpill.on span{color:rgba(255,255,255,.85)}
+.dpill{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:11px;padding:5px 10px;cursor:pointer;text-align:left;min-width:64px;transition:all .15s}
+.dpill span{display:block;font-size:9.5px;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:.05em}
+.dpill b{display:block;font-size:12px}
+.dpill.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 3px 10px rgba(15,118,110,.26)}
+.dpill.on span{color:var(--accent-ink);opacity:.8}
 .seg-bar{display:flex;gap:4px;padding:4px;background:var(--panel-2);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow-x:auto;scrollbar-width:none}
 .seg-bar::-webkit-scrollbar{display:none}
-.seg{flex:1;border:0;background:transparent;padding:8px 10px;border-radius:9px;font-weight:700;font-size:12.5px;color:var(--muted);cursor:pointer;white-space:nowrap;transition:all .15s}
+.seg{flex:1;border:0;background:transparent;padding:7px 10px;border-radius:9px;font-weight:700;font-size:12.5px;color:var(--muted);cursor:pointer;white-space:nowrap;transition:all .15s}
 .seg.on{background:var(--panel);color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .m-quick-bar{display:none;gap:6px;padding:8px 12px 0;align-items:center}
-.sticky-map-toggle{display:none;position:fixed;left:16px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:1100;border:0;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:999px;font-weight:700;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.28);cursor:pointer;align-items:center;gap:7px}
-.sticky-map-toggle[hidden]{display:none!important}
 
 /* map overlays */
 .map-top-bar{position:absolute;top:10px;left:10px;right:10px;z-index:550;display:flex;flex-direction:column;gap:8px;pointer-events:none}
@@ -143,12 +155,12 @@ h1,h2,h3{margin:0;line-height:1.2}
 .tip-foot{font-size:10.5px;color:#0f766e;font-weight:700;margin-top:4px}
 .pop{font:13px "Be Vietnam Pro",sans-serif}
 
-.sidebar{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
-.detail{border-right:1px solid var(--line);background:var(--panel-2);overflow:auto;padding:16px}
-.trip-card{background:linear-gradient(135deg,var(--accent) 0%,#115e59 100%);color:#fff;border-radius:var(--radius);padding:16px;margin-bottom:16px}
+.sidebar{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px}
+.detail{border-right:1px solid var(--line);background:transparent;overflow:auto;padding:14px}
+.trip-card{background:linear-gradient(135deg,#0f766e 0%,#115e59 55%,#134e4a 100%);color:#fff;border-radius:var(--radius);padding:14px 16px;margin-bottom:14px;box-shadow:0 8px 24px rgba(15,118,110,.18)}
 .trip-card .kicker{color:#a7f3d0}
-.trip-card h1{font-size:20px;margin:4px 0 4px}
-.trip-card p{margin:0 0 10px;opacity:.85;font-size:12.5px}
+.trip-card h1{font-size:19px;margin:4px 0 4px}
+.trip-card p{margin:0 0 10px;opacity:.85;font-size:12px}
 .facts{display:flex;flex-wrap:wrap;gap:6px;font-size:12px}
 .facts span{background:rgba(255,255,255,.16);padding:3px 8px;border-radius:999px}
 .avatars{display:flex;margin:12px 0}
@@ -170,11 +182,11 @@ h1,h2,h3{margin:0;line-height:1.2}
 
 .detail-head{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}
 .detail-head .grow{flex:1;min-width:0}
-.title-input{width:100%;border:1px solid transparent;background:transparent;font-size:18px;font-weight:800;padding:2px 4px;margin-left:-4px;border-radius:8px}
+.title-input{width:100%;border:1px solid transparent;background:transparent;font-size:17px;font-weight:800;padding:2px 4px;margin-left:-4px;border-radius:8px}
 .title-input:hover,.title-input:focus{border-color:var(--line);background:var(--panel);outline:none}
-.note-input{width:100%;min-height:54px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 10px;resize:vertical;margin-bottom:10px}
+.note-input{width:100%;min-height:40px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:7px 10px;resize:vertical;margin-bottom:10px;font-size:13px}
 .stay{display:flex;gap:8px;align-items:center;background:color-mix(in srgb,var(--c-stay) 12%,var(--panel));border:1px dashed color-mix(in srgb,var(--c-stay) 45%,transparent);border-radius:10px;padding:8px 10px;margin-bottom:10px;font-size:12.5px}
-.item{display:grid;grid-template-columns:52px 34px 1fr auto;gap:10px;align-items:start;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:10px;margin-bottom:8px}
+.item{display:grid;grid-template-columns:52px 34px 1fr auto;gap:10px;align-items:start;background:var(--panel);border:1px solid var(--line);border-left:3.5px solid var(--c);border-radius:13px;padding:10px 11px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .item .tm{font-weight:700;font-size:13px}
 .item .tm small{display:block;color:var(--muted);font-weight:500;font-size:11px}
 .ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 14%,transparent);font-size:17px;cursor:pointer;border:0}
@@ -230,17 +242,46 @@ label.f input,label.f select,label.f textarea,.inp{border:1px solid var(--line);
 .person{display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;margin-bottom:8px}
 .person input[type=color]{width:40px;height:34px;border:0;background:none;padding:0;cursor:pointer}
 
-/* calendar */
-.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.cal .wd{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;padding:0 4px}
-.cell{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:120px;padding:6px;display:flex;flex-direction:column;gap:3px;min-width:0}
-.cell.out{opacity:.4;background:transparent}
-.cell.trip{border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
-.cell.sel{box-shadow:0 0 0 2px var(--accent)}
-.cell .cd{display:flex;justify-content:space-between;font-weight:700;font-size:12px;cursor:pointer}
-.cell .cd span{color:var(--accent);font-size:10.5px}
-.chip{font-size:11px;padding:2px 5px;border-radius:6px;background:color-mix(in srgb,var(--c) 14%,transparent);border-left:3px solid var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.chip.stay{opacity:.7;font-style:italic}
+/* calendar — focused 10-day trip board */
+.cal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.cal-head-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.cal-pill{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+.cal-pill.accent{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.cal-switch{display:inline-flex;gap:3px;padding:3px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px}
+.cal-switch button{border:0;background:transparent;padding:5px 10px;border-radius:7px;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer}
+.cal-switch button.on{background:var(--panel);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.cal10{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.cal-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:172px;box-shadow:var(--shadow);transition:border-color .15s,transform .15s}
+.cal-card:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.cal-card.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft),var(--shadow)}
+.cal-card-top{display:flex;align-items:center;gap:6px;cursor:pointer}
+.cal-dnum{background:var(--accent-soft);color:var(--accent);font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;letter-spacing:.03em;white-space:nowrap}
+.cal-card.sel .cal-dnum{background:var(--accent);color:var(--accent-ink)}
+.cal-date{font-size:12px;font-weight:700;color:var(--ink);white-space:nowrap}
+.cal-add{margin-left:auto;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);width:22px;height:22px;border-radius:7px;display:grid;place-items:center;cursor:pointer;font-weight:800;font-size:14px;line-height:1;padding:0}
+.cal-add:hover{border-color:var(--accent);color:var(--accent)}
+.cal-title{font-size:12px;font-weight:700;color:var(--ink);line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.cal-chips{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.chip{font-size:11px;padding:3px 6px;border-radius:7px;background:color-mix(in srgb,var(--c) 14%,transparent);border-left:3px solid var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;line-height:1.3}
+.chip:hover{filter:brightness(1.06)}
+.chip.stay{opacity:.78;font-style:italic}
+.cal-foot{display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px dashed var(--line);font-size:10.5px;color:var(--muted);margin-top:auto}
+.cal-foot b{color:var(--ink);font-weight:700}
+.cal-agenda{display:flex;flex-direction:column;gap:10px}
+.cal-ag-day{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:var(--shadow)}
+.cal-ag-day.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.cal-ag-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;background:var(--panel-2);margin-top:6px;cursor:pointer;border-left:3px solid var(--c);font-size:12.5px}
+.cal-ag-row .ag-tm{font-weight:700;font-size:11.5px;min-width:42px;color:var(--muted)}
+.cal-ag-row .ag-body{flex:1;min-width:0}
+.cal-ag-row .ag-body b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* tickets view */
+.tix-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.tix-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
+.tix-quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:10px}
+.tix-qrow{display:flex;align-items:center;gap:9px;padding:9px 11px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.tix-qrow .grow{flex:1;min-width:0}
+.tix-qrow b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* checklist */
 .check{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -327,42 +368,56 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 /* responsive */
 @media (max-width:1180px){
   #view-plan.on{grid-template-columns:280px 1fr;grid-template-rows:auto 440px;height:auto}
-  .sidebar,.detail{max-height:calc(100vh - 60px)}
+  .sidebar,.detail{max-height:calc(100vh - var(--topbar-h))}
   #planMapSlot{grid-column:1/-1;border-top:1px solid var(--line);height:440px}
+  .cal10{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:960px){
+  .sec-tabs .tab span.txt{display:none}
+  .brand-title{max-width:130px}
 }
 @media (max-width:760px){
+  :root{--topbar-h:88px}
   #view-plan.on{display:block;height:auto}
   .sidebar{display:none}
   #planMapSlot{display:none}
   .m-plan-top{display:block}
   .m-quick-bar{display:flex}
-  .detail{max-height:none;border-right:0;border-bottom:0;padding:12px 12px 96px;background:var(--bg)}
-  #view-map.on{height:calc(100dvh - 60px - 62px - env(safe-area-inset-bottom))}
+  .detail{max-height:none;border-right:0;border-bottom:0;padding:10px 12px 86px;background:transparent}
+  #view-map.on{height:calc(100dvh - var(--topbar-h) - 56px - env(safe-area-inset-bottom))}
   .map-sheet{bottom:10px}
   .cols{grid-template-columns:1fr}
-  .brand span.txt{display:none}
-  .cal{grid-template-columns:1fr}
-  .cal .wd,.cell.out{display:none}
-  .cell{min-height:0}
+  .cal10{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cal-card{padding:8px;min-height:136px;border-radius:12px}
+  .cal-date{font-size:11px}
+  .cal-title{font-size:11.5px}
+  .chip{font-size:10.5px;padding:2px 5px}
   .bar-row{grid-template-columns:80px 1fr 90px}
-  .topbar{padding:0 10px;gap:8px}
-  .topbar .tabs{display:none}
+  .topbar-row{flex-wrap:wrap;gap:6px 8px;padding:7px 10px 7px}
+  .brand{flex:1;min-width:0}
+  .brand .logo{width:28px;height:28px;border-radius:8px;font-size:14px}
+  .brand-title{font-size:13.5px;max-width:none}
+  .brand-meta{display:block}
+  .sec-tabs{display:none}
+  .primary-tabs{order:3;flex:1 0 100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:3px;border-radius:11px}
+  .primary-tabs .tab{padding:6px 2px;font-size:11.5px;gap:3px;border-radius:8px}
+  .primary-tabs .tab b{font-weight:700}
   .bottom-nav{display:flex}
-  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  body{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
   .fab{display:grid}
-  .sticky-map-toggle{display:inline-flex}
-  .item{grid-template-columns:46px 34px 1fr;padding:12px}
+  .item{grid-template-columns:46px 34px 1fr;padding:11px}
   .item-actions{grid-column:1/-1;justify-content:flex-start;padding-top:8px;border-top:1px dashed var(--line);margin-top:4px}
-  .page{padding:14px 12px 90px}
+  .page{padding:12px 12px 82px}
   .map-styles button{padding:5px 7px;font-size:11px}
 }
-.sync-pill{border:1px solid var(--line);background:var(--panel-2);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;white-space:nowrap;color:var(--muted);cursor:pointer}
+.sync-pill{border:1px solid var(--line);background:var(--panel-2);border-radius:999px;padding:4px 9px;font-size:11px;font-weight:700;white-space:nowrap;color:var(--muted);cursor:pointer}
 .sync-pill.live{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 .sync-pill.err{color:var(--danger);border-color:var(--danger)}
 .sync-pill.queued{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
-.bottom-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:1200;background:var(--panel);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));justify-content:space-around}
-.bottom-nav .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;padding:6px 4px;border-radius:10px}
-.fab{display:none;position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:1100;width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);font-size:28px;font-weight:700;box-shadow:0 8px 24px rgba(15,118,110,.35);place-items:center;cursor:pointer}
+.bottom-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:1200;background:var(--panel-glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:4px 8px calc(4px + env(safe-area-inset-bottom));justify-content:space-around;gap:6px}
+.bottom-nav .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;font-weight:700;padding:5px 4px;border-radius:10px;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.bottom-nav .tab.on{background:var(--accent-soft);color:var(--accent)}
+.fab{display:none;position:fixed;right:16px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:1100;width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);font-size:26px;font-weight:700;box-shadow:0 8px 24px rgba(15,118,110,.35);place-items:center;cursor:pointer}
 .fab[hidden]{display:none!important}
 .item-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .item-actions a.btn{text-decoration:none}
@@ -390,33 +445,46 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 </head>
 <body>
 
-<header class="topbar">
-  <div class="brand"><div class="logo">🧭</div><span class="txt">Trip Planner</span></div>
-  <nav class="tabs" id="tabs">
-    <button class="tab" data-action="tab" data-tab="plan">📋 Plan</button>
-    <button class="tab" data-action="tab" data-tab="map">🗺️ Map</button>
-    <button class="tab" data-action="tab" data-tab="calendar">📅 Calendar</button>
-    <button class="tab" data-action="tab" data-tab="fees">💰 Fees</button>
-    <button class="tab" data-action="tab" data-tab="checklist">✅ Checklist</button>
-    <button class="tab" data-action="tab" data-tab="settings">⚙️ Settings</button>
-  </nav>
-  <button class="btn sm" id="allTicketsBtn" data-action="all-tickets" title="Open Ticket Vault">🎫<span class="txt" id="ticketCount"> Tickets</span></button>
-  <button class="btn sm" id="installBtn" data-action="install-pwa" hidden title="Install app on this device">📲<span class="txt"> Install</span></button>
-  <button class="sync-pill" id="syncPill" data-action="open-sync" title="Cloud sync">Local</button>
-  <details class="menu" id="exportMenu">
-    <summary class="btn primary">⬇<span class="txt"> Export</span></summary>
-    <div class="menu-list">
-      <button data-action="export-print">🖨️<span>Print / Save as PDF<small>A4 itinerary with map & budget</small></span></button>
-      <button data-action="export-png">🖼️<span>Share image (PNG)<small>One tall image for LINE / Messenger</small></span></button>
-      <button data-action="export-ics">📆<span>Calendar file (.ics)<small>Google / Apple / Outlook calendar</small></span></button>
-      <button data-action="export-csv">📊<span>Fees spreadsheet (.csv)<small>Opens in Excel / Google Sheets</small></span></button>
-      <hr>
-      <button data-action="export-json">💾<span>Backup data (.json)<small>Move the plan to another device</small></span></button>
-      <button data-action="import-json">📂<span>Restore from backup…</span></button>
+<header class="topbar" id="topbar">
+  <div class="topbar-row">
+    <div class="brand" data-action="toggle-trip-summary" title="Trip details">
+      <div class="logo">🧭</div>
+      <div class="brand-info">
+        <span class="brand-title" id="brandTitle">Vietnam Trip</span>
+        <small class="brand-meta" id="brandMeta"></small>
+      </div>
     </div>
-  </details>
-  <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <nav class="primary-tabs" id="primaryTabs" aria-label="Primary views">
+      <button class="tab" data-action="tab" data-tab="plan"><span>📋</span><b>Plan</b></button>
+      <button class="tab" data-action="tab" data-tab="tickets"><span>🎫</span><b>Tickets</b><em class="tab-cnt" id="ticketCount" hidden></em></button>
+      <button class="tab" data-action="tab" data-tab="map"><span>🗺️</span><b>Map</b></button>
+      <button class="tab" data-action="tab" data-tab="calendar"><span>📅</span><b>Calendar</b></button>
+    </nav>
+    <nav class="sec-tabs" aria-label="More views">
+      <button class="tab" data-action="tab" data-tab="fees">💰<span class="txt"> Fees</span></button>
+      <button class="tab" data-action="tab" data-tab="checklist">✅<span class="txt"> List</span></button>
+      <button class="tab" data-action="tab" data-tab="settings">⚙️<span class="txt"> Settings</span></button>
+    </nav>
+    <div class="top-acts">
+      <button class="btn sm" id="installBtn" data-action="install-pwa" hidden title="Install app on this device">📲<span class="txt"> Install</span></button>
+      <button class="sync-pill" id="syncPill" data-action="open-sync" title="Cloud sync">Local</button>
+      <details class="menu" id="exportMenu">
+        <summary class="btn sm primary">⬇<span class="txt"> Export</span></summary>
+        <div class="menu-list">
+          <button data-action="export-print">🖨️<span>Print / Save as PDF<small>A4 itinerary with map & budget</small></span></button>
+          <button data-action="export-png">🖼️<span>Share image (PNG)<small>One tall image for LINE / Messenger</small></span></button>
+          <button data-action="export-ics">📆<span>Calendar file (.ics)<small>Google / Apple / Outlook calendar</small></span></button>
+          <button data-action="export-csv">📊<span>Fees spreadsheet (.csv)<small>Opens in Excel / Google Sheets</small></span></button>
+          <hr>
+          <button data-action="export-json">💾<span>Backup data (.json)<small>Move the plan to another device</small></span></button>
+          <button data-action="import-json">📂<span>Restore from backup…</span></button>
+        </div>
+      </details>
+    </div>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
 </header>
+<div id="mTripDrawer"></div>
 
 <main>
   <section class="view" id="view-plan">
@@ -445,6 +513,7 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
       </div>
     </div>
   </section>
+  <section class="view" id="view-tickets"></section>
   <section class="view" id="view-map"></section>
   <section class="view" id="view-calendar"></section>
   <section class="view" id="view-fees"></section>
@@ -454,14 +523,11 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 
 <dialog id="editor"><form class="dlg" id="editForm" method="dialog"></form></dialog>
 <dialog id="vault"><div class="dlg vault" id="vaultBody"></div></dialog>
-<nav class="bottom-nav" id="bottomNav" aria-label="Main">
-  <button class="tab" data-action="tab" data-tab="plan">📋<span>Plan</span></button>
-  <button class="tab" data-action="tab" data-tab="map">🗺️<span>Map</span></button>
+<nav class="bottom-nav" id="bottomNav" aria-label="More sections">
   <button class="tab" data-action="tab" data-tab="fees">💰<span>Fees</span></button>
-  <button class="tab" data-action="tab" data-tab="checklist">✅<span>List</span></button>
-  <button class="tab" data-action="tab" data-tab="settings">⚙️<span>More</span></button>
+  <button class="tab" data-action="tab" data-tab="checklist">✅<span>Checklist</span></button>
+  <button class="tab" data-action="tab" data-tab="settings">⚙️<span>Settings</span></button>
 </nav>
-<button class="sticky-map-toggle" id="mapToggleBtn" data-action="toggle-map-view" hidden>🗺️ Map</button>
 <button class="fab" id="fabAdd" data-action="fab-add" title="Add item" hidden>+</button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="report"></div>
@@ -471,6 +537,7 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
    Model
    ========================================================= */
 const STORE_KEY = 'vn-trip-planner-2026-v1';
+const APP_BUILD = 'v6';
 const TYPES = {
   flight:   {icon:'✈️', label:'Flight',    cat:'transport', move:true, color:'#2563eb', dash:'8 8'},
   bus:      {icon:'🚌', label:'Bus',       cat:'transport', move:true, color:'#0891b2'},
@@ -714,7 +781,7 @@ let S = load() || sample();
 normalizeState(S);
 const ui = {
   tab:'plan', day:S.startDate, attachItemId:null,
-  tripOpen:false, feesSub:'summary', settingsSub:'sync',
+  tripOpen:false, feesSub:'summary', settingsSub:'sync', calMode:'grid',
   mapStyle:(() => { try{ return localStorage.getItem(STORE_KEY + '-mapstyle') || 'cute'; }catch(e){ return 'cute'; } })(),
   mapFilter:'day', mapPlaceId:null,
 };
@@ -1380,29 +1447,53 @@ function costBadge(it){
 /* =========================================================
    Rendering
    ========================================================= */
+function syncTopbarHeight(){
+  const tb = $('#topbar');
+  if(tb) document.documentElement.style.setProperty('--topbar-h', tb.offsetHeight + 'px');
+}
+window.addEventListener('resize', syncTopbarHeight);
+
+function renderTopHeader(){
+  const days = tripDays(), tot = totalNTD(), n = S.people.length || 1;
+  const bt = $('#brandTitle'); if(bt) bt.textContent = S.title || 'Vietnam Trip';
+  const bm = $('#brandMeta'); if(bm) bm.textContent = `${fmtShort(S.startDate)}–${fmtShort(S.endDate)} · ${days.length}d · ${fmtMoney(tot/n,'NTD')}/pp`;
+  const dr = $('#mTripDrawer');
+  if(dr){
+    if(ui.tripOpen){
+      dr.innerHTML = `<div class="m-trip-expand">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px">
+          <div><b>${esc(S.title)}</b><div class="muted" style="font-size:12px">${esc(S.subtitle)}</div></div>
+          <button class="btn sm ghost" data-action="toggle-trip-summary" title="Close">✕</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div class="avatars" style="margin:0">${S.people.map(p => `<div class="av" title="${esc(p.name)}" style="background:${esc(p.color)}">${esc(initials(p.name))}</div>`).join('')}</div>
+          <div style="font-size:12.5px">Total <b>${fmtMoney(tot,'NTD')}</b> · <span class="muted">${fmtMoney(tot*S.rates.vndPerNtd,'VND')}</span></div>
+        </div>
+      </div>`;
+    } else {
+      dr.innerHTML = '';
+    }
+  }
+  syncTopbarHeight();
+}
+
 function renderAll(skip){
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === ui.tab));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-'+ui.tab));
   const fab = $('#fabAdd'); if(fab) fab.hidden = ui.tab !== 'plan';
-  const mt = $('#mapToggleBtn');
-  if(mt){
-    if(ui.tab === 'plan'){
-      mt.hidden = false;
-      mt.innerHTML = `🗺️ Map · Day ${dayNo(ui.day)}`;
-    } else if(ui.tab === 'map' && !ui.mapPlaceId){
-      mt.hidden = false;
-      mt.innerHTML = `📋 Back to Plan`;
-    } else {
-      mt.hidden = true;
-    }
-  }
   const tc = $('#ticketCount');
-  if(tc){ const n = totalTicketsCount(); tc.textContent = n ? ` Tickets (${n})` : ' Tickets'; }
+  if(tc){
+    const n = totalTicketsCount();
+    tc.textContent = n ? String(n) : '';
+    tc.hidden = !n;
+  }
   const days = tripDays();
   if(!days.includes(ui.day)) ui.day = days[0];
+  renderTopHeader();
   const R = (id, fn) => { const el = document.getElementById(id); if(el && el !== skip) fn(el); };
   if(ui.tab === 'plan' || ui.tab === 'map') mountMapStage();
   if(ui.tab === 'plan'){ R('mPlanTop', renderMobilePlanTop); R('sidebar', renderSidebar); R('detail', renderDetail); renderMap(); }
+  if(ui.tab === 'tickets'){ R('view-tickets', renderTickets); }
   if(ui.tab === 'map'){ renderMap(); }
   if(ui.tab === 'calendar') R('view-calendar', renderCalendar);
   if(ui.tab === 'fees') R('view-fees', renderFees);
@@ -1411,35 +1502,70 @@ function renderAll(skip){
 }
 
 function renderMobilePlanTop(el){
-  const days = tripDays(), tot = totalNTD(), n = S.people.length || 1;
-  let h = `<div class="m-trip-bar" data-action="toggle-trip-summary">
-    <div class="grow"><b>${esc(S.title)}</b><small>📅 ${fmtShort(S.startDate)}–${fmtShort(S.endDate)} · ${days.length}d · ${n} travelers</small></div>
-    <span class="m-trip-pill">${fmtMoney(tot/n,'NTD')}/pp</span>
-    <span>${ui.tripOpen ? '▴' : '▾'}</span>
-  </div>`;
-  if(ui.tripOpen){
-    h += `<div class="m-trip-expand">
-      <div class="muted" style="font-size:12px;margin-bottom:8px">${esc(S.subtitle)}</div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <div class="avatars" style="margin:0">${S.people.map(p => `<div class="av" title="${esc(p.name)}" style="background:${esc(p.color)}">${esc(initials(p.name))}</div>`).join('')}</div>
-        <div style="font-size:12.5px">Total <b>${fmtMoney(tot,'NTD')}</b> · <span class="muted">${fmtMoney(tot*S.rates.vndPerNtd,'VND')}</span></div>
-      </div>
-      <div class="add-row" style="margin:10px 0 0">
-        <button class="btn sm" data-action="tab" data-tab="calendar">📅 Month Calendar</button>
-        <button class="btn sm" data-action="all-tickets">🎫 All Tickets (${totalTicketsCount()})</button>
-      </div>
-    </div>`;
-  }
-  h += `<div class="day-strip" id="dayStrip">` + days.map(d => {
+  const days = tripDays();
+  el.innerHTML = `<div class="day-strip" id="dayStrip">` + days.map(d => {
     const its = itemsOn(d);
     const hasTix = its.some(i => attOf(i).length);
     return `<button class="dpill ${d===ui.day?'on':''}" data-action="select-day" data-date="${d}">
       <span>Day ${dayNo(d)}${hasTix?' 🎫':''}</span><b>${fmtShort(d)} ${WD[pd(d).getDay()]}</b>
     </button>`;
   }).join('') + `</div>`;
-  el.innerHTML = h;
   const active = el.querySelector('.dpill.on');
   if(active) active.scrollIntoView({inline:'center', block:'nearest'});
+}
+
+function renderTickets(el){
+  const withTickets = S.items.filter(it => attOf(it).length > 0).sort((a,b) => sortKey(a) < sortKey(b) ? -1 : 1);
+  const needTickets = S.items.filter(it => !attOf(it).length && (typeOf(it).move || it.type === 'hotel' || it.booking))
+    .sort((a,b) => sortKey(a) < sortKey(b) ? -1 : 1);
+  let h = `<div class="page">
+    <div class="cal-head">
+      <div>
+        <h2>🎫 Tickets & Passes</h2>
+        <div class="cal-head-meta">
+          <span class="cal-pill accent">${totalTicketsCount()} file${totalTicketsCount()===1?'':'s'} saved</span>
+          <span class="cal-pill">Offline ready in device storage</span>
+        </div>
+      </div>
+    </div>`;
+  if(!withTickets.length){
+    h += `<div class="card"><div class="empty" style="margin:0">No tickets attached yet.<br>Attach boarding passes, bus QR screenshots, or hotel PDFs below so they open instantly offline.</div></div>`;
+  } else {
+    h += `<div class="tix-grid">` + withTickets.map(it => {
+      const t = typeOf(it);
+      return `<div class="tix-card">
+        <div class="vault-group-head" style="margin-bottom:2px">
+          <div style="min-width:0">
+            <div class="kicker">Day ${dayNo(it.date)} · ${fmtDay(it.date)} ${esc(it.time)}</div>
+            <b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t.icon} ${esc(it.title)}</b>
+            ${it.booking ? `<span class="badge" style="margin-top:4px;display:inline-block">🎫 ${esc(it.booking)}</span>` : ''}
+          </div>
+          <div style="display:flex;gap:4px;flex:none">
+            <button class="btn sm primary" data-action="view-tickets" data-id="${it.id}">View (${attOf(it).length})</button>
+            <label class="btn sm file-btn" title="Attach another file">+📎<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>
+          </div>
+        </div>
+        ${attOf(it).map(a => `<div class="att" style="margin:0;background:var(--panel-2)">
+          ${a.type.startsWith('image/') && a.thumb ? `<img src="${a.thumb}" alt="">` : `<div class="pdf">📄</div>`}
+          <div class="grow"><b>${esc(a.name)}</b><div class="hint">${Math.round((a.size||0)/1024)} KB${a.storagePath ? ' · ☁️ synced' : ' · 📱 local'}</div></div>
+          <button class="btn sm" data-action="open-ticket" data-item="${it.id}" data-file="${a.id}">Open</button>
+          <button class="btn sm ghost danger" data-action="del-ticket" data-item="${it.id}" data-file="${a.id}" title="Remove">✕</button>
+        </div>`).join('')}
+      </div>`;
+    }).join('') + `</div>`;
+  }
+  if(needTickets.length){
+    h += `<div style="margin-top:18px"><div class="sec-head"><span>Quick attach to bookings</span><span class="muted" style="font-size:12px;font-weight:500">${needTickets.length} without files</span></div>
+      <div class="tix-quick">` + needTickets.map(it => {
+      const t = typeOf(it);
+      return `<div class="tix-qrow">
+        <span style="font-size:18px">${t.icon}</span>
+        <div class="grow"><div class="kicker" style="font-size:10px">Day ${dayNo(it.date)} · ${fmtShort(it.date)} ${esc(it.time)}</div><b>${esc(it.title)}</b></div>
+        <label class="btn sm primary file-btn">+ Attach<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>
+      </div>`;
+    }).join('') + `</div></div>`;
+  }
+  el.innerHTML = h + `</div>`;
 }
 
 function renderSidebar(el){
@@ -1609,7 +1735,6 @@ function openMapSheet(placeId){
   const emo = placeEmoji(placeId, p);
   const its = itemsAtPlace(placeId);
   const firstDay = its[0] ? its[0].date : ui.day;
-  const mt = $('#mapToggleBtn'); if(mt && ui.tab === 'map') mt.hidden = true;
   box.innerHTML = `<div class="map-sheet-head">
       <div class="map-sheet-ico">${emo}</div>
       <div class="grow">
@@ -1640,8 +1765,6 @@ function openMapSheet(placeId){
 function closeMapSheet(){
   ui.mapPlaceId = null;
   const box = $('#mapSheet'); if(box) box.hidden = true;
-  const mt = $('#mapToggleBtn');
-  if(mt && ui.tab === 'map'){ mt.hidden = false; mt.innerHTML = '📋 Back to Plan'; }
 }
 function locateMe(){
   if(!navigator.geolocation){ toast('GPS not supported on this device'); return; }
@@ -1772,34 +1895,87 @@ function fitAll(){
   if(pts.length) map.fitBounds(pts, {padding:[55,55]});
 }
 
-/* ---------- calendar ---------- */
+/* ---------- calendar (focused on trip days only) ---------- */
 function renderCalendar(el){
   const days = tripDays();
-  const months = [];
-  let m = pd(S.startDate); m = new Date(m.getFullYear(), m.getMonth(), 1);
-  const endM = pd(S.endDate);
-  while(m <= endM && months.length < 6){ months.push(new Date(m)); m.setMonth(m.getMonth()+1); }
-  let h = `<div class="page"><h2>Calendar</h2><p class="muted">Click a date to open it in the planner, or click an entry to edit it.</p>`;
-  months.forEach(mo => {
-    h += `<div class="card"><h3>${MOL[mo.getMonth()]} ${mo.getFullYear()}</h3><div class="cal">`;
-    ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(w => h += `<div class="wd">${w}</div>`);
-    const first = new Date(mo); const offset = (first.getDay() + 6) % 7;
-    const start = new Date(first); start.setDate(1 - offset);
-    for(let k=0; k<42; k++){
-      const cd = new Date(start); cd.setDate(start.getDate()+k);
-      if(k >= 35 && cd.getMonth() !== mo.getMonth()) break;
-      const s = ds(cd), inTrip = days.includes(s), out = cd.getMonth() !== mo.getMonth();
-      h += `<div class="cell ${out?'out':''} ${inTrip?'trip':''} ${s===ui.day&&inTrip?'sel':''}">`;
-      h += `<div class="cd" ${inTrip?`data-action="open-day" data-date="${s}"`:''}><b>${cd.getDate()}</b>${inTrip?`<span>Day ${dayNo(s)}</span>`:''}</div>`;
-      if(inTrip){
-        staysOn(s).forEach(st => h += `<div class="chip stay" style="--c:${TYPES.hotel.color}" data-action="edit-item" data-id="${st.id}">🏨 ${esc(pshort(st.place) || st.title)}</div>`);
-        itemsOn(s).forEach(it => { const t = typeOf(it);
-          h += `<div class="chip" style="--c:${t.color}" title="${esc(it.title)}" data-action="edit-item" data-id="${it.id}">${t.icon} ${esc(it.time)} ${esc(it.title)}</div>`; });
+  const mode = ui.calMode || 'grid';
+  let h = `<div class="page">
+    <div class="cal-head">
+      <div>
+        <h2>📅 ${days.length}-Day Trip Calendar</h2>
+        <div class="cal-head-meta">
+          <span class="cal-pill accent">${fmtDay(S.startDate)} – ${fmtDay(S.endDate)}</span>
+          <span class="cal-pill">${S.items.length} plans</span>
+          <span class="cal-pill">${fmtMoney(totalNTD(),'NTD')} total</span>
+        </div>
+      </div>
+      <div class="cal-switch">
+        <button class="${mode==='grid'?'on':''}" data-action="cal-mode" data-mode="grid">▦ Grid</button>
+        <button class="${mode==='agenda'?'on':''}" data-action="cal-mode" data-mode="agenda">☰ Agenda</button>
+      </div>
+    </div>`;
+
+  if(mode === 'agenda'){
+    h += `<div class="cal-agenda">`;
+    days.forEach(s => {
+      const its = itemsOn(s), stays = staysOn(s), info = di(s), dt = totalNTD(its);
+      h += `<div class="cal-ag-day ${s===ui.day?'sel':''}">
+        <div class="cal-card-top" data-action="open-day" data-date="${s}">
+          <span class="cal-dnum">DAY ${dayNo(s)}</span>
+          <span class="cal-date">${fmtDay(s)}</span>
+          <span class="muted" style="font-size:12px;margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.title || '')}</span>
+          <button class="cal-add" data-action="add-item" data-date="${s}" data-type="activity" title="Add item on Day ${dayNo(s)}">+</button>
+        </div>`;
+      stays.forEach(st => {
+        h += `<div class="cal-ag-row" style="--c:${TYPES.hotel.color}" data-action="edit-item" data-id="${st.id}">
+          <span class="ag-tm">Stay</span><span>🏨</span>
+          <div class="ag-body"><b>${esc(st.title)}</b></div>
+        </div>`;
+      });
+      if(!its.length && !stays.length){
+        h += `<div class="hint" style="margin-top:8px">No plans yet — tap + to add.</div>`;
       }
+      its.forEach(it => {
+        const t = typeOf(it), tix = attOf(it).length;
+        h += `<div class="cal-ag-row" style="--c:${t.color}" data-action="edit-item" data-id="${it.id}">
+          <span class="ag-tm">${esc(it.time || '—')}</span><span>${t.icon}</span>
+          <div class="ag-body"><b>${esc(it.title)}${tix ? ' 🎫' : ''}</b>${routeText(it) ? `<span class="hint">${esc(routeText(it))}</span>` : ''}</div>
+          ${+(it.cost||{}).amount ? `<span class="hint" style="white-space:nowrap;font-weight:700">${fmtMoney(itemTotalNTD(it),'NTD')}</span>` : ''}
+        </div>`;
+      });
+      if(dt) h += `<div class="cal-foot" style="margin-top:8px"><span>${its.length} item${its.length===1?'':'s'}</span><b>${fmtMoney(dt,'NTD')}</b></div>`;
       h += `</div>`;
-    }
-    h += `</div></div>`;
-  });
+    });
+    h += `</div>`;
+  } else {
+    h += `<div class="cal10">`;
+    days.forEach(s => {
+      const its = itemsOn(s), stays = staysOn(s), info = di(s), dt = totalNTD(its);
+      const dObj = pd(s);
+      h += `<div class="cal-card ${s===ui.day?'sel':''}">
+        <div class="cal-card-top">
+          <span class="cal-dnum" data-action="open-day" data-date="${s}">D${dayNo(s)}</span>
+          <span class="cal-date" data-action="open-day" data-date="${s}">${WD[dObj.getDay()]} ${fmtShort(s)}</span>
+          <button class="cal-add" data-action="add-item" data-date="${s}" data-type="activity" title="Add item">+</button>
+        </div>
+        <div class="cal-title" data-action="open-day" data-date="${s}">${esc(info.title || 'Open day')}</div>
+        <div class="cal-chips">`;
+      stays.forEach(st => {
+        h += `<div class="chip stay" style="--c:${TYPES.hotel.color}" data-action="edit-item" data-id="${st.id}">🏨 ${esc(pshort(st.place) || st.title)}</div>`;
+      });
+      its.forEach(it => {
+        const t = typeOf(it);
+        h += `<div class="chip" style="--c:${t.color}" title="${esc(it.title)}" data-action="edit-item" data-id="${it.id}">${t.icon} ${it.time ? esc(it.time)+' ' : ''}${esc(it.title)}</div>`;
+      });
+      if(!its.length && !stays.length){
+        h += `<span class="hint" style="font-size:11px">Tap + to add</span>`;
+      }
+      h += `</div>
+        <div class="cal-foot"><span>${its.length} plan${its.length===1?'':'s'}</span><b>${dt ? fmtMoney(dt,'NTD') : '—'}</b></div>
+      </div>`;
+    });
+    h += `</div>`;
+  }
   el.innerHTML = h + `</div>`;
 }
 
@@ -1924,10 +2100,11 @@ function renderSettings(el){
       <div class="add-row" style="flex-wrap:wrap">
         <button class="btn primary" data-action="cache-maps">⬇ Download maps for offline</button>
         <button class="btn" data-action="clear-maps">Clear map cache</button>
-        <button class="btn" data-action="tab" data-tab="calendar">📅 Open Calendar</button>
+        <button class="btn" data-action="check-update">🔄 Check app update</button>
         ${deferredInstallPrompt ? '<button class="btn" data-action="install-pwa">📲 Install App</button>' : ''}
         <label class="f" style="margin-left:auto;min-width:140px">Appearance<select data-bind="theme"><option value="auto" ${theme==='auto'?'selected':''}>System auto</option><option value="light" ${theme==='light'?'selected':''}>Light</option><option value="dark" ${theme==='dark'?'selected':''}>Dark</option></select></label>
       </div>
+      <p class="hint" style="margin-top:8px">App build: <b>${APP_BUILD}</b> · Installed phone app auto-updates when opened online.</p>
     </div>`;
   } else if(sub === 'trip'){
     h += `<div class="card"><h3>👥 Travelers</h3>`;
@@ -2291,6 +2468,7 @@ document.addEventListener('click', e => {
   switch(act){
     case 'tab':
       ui.tab = a.dataset.tab;
+      ui.tripOpen = false;
       if(ui.tab === 'map') lastFitDay = null;
       renderAll();
       if((ui.tab==='plan' || ui.tab==='map') && map) setTimeout(() => { map.invalidateSize(); renderMap(); }, 80);
@@ -2302,6 +2480,7 @@ document.addEventListener('click', e => {
       if(map) setTimeout(() => { map.invalidateSize(); renderMap(); }, 80);
       break;
     case 'toggle-trip-summary': ui.tripOpen = !ui.tripOpen; renderAll(); break;
+    case 'cal-mode': ui.calMode = a.dataset.mode || 'grid'; renderAll(); break;
     case 'fees-sub': ui.feesSub = a.dataset.sub; renderAll(); break;
     case 'settings-sub': ui.settingsSub = a.dataset.sub; renderAll(); break;
     case 'map-style': setMapStyle(a.dataset.style); break;
@@ -2326,7 +2505,11 @@ document.addEventListener('click', e => {
       break;
     case 'fab-add': openEditor(null, {date:ui.day, type:'activity'}); break;
     case 'view-tickets': openVault(id); break;
-    case 'all-tickets': openAllTicketsVault(); break;
+    case 'all-tickets':
+      if($('#vault').open){ cleanupVaultUrls(); openVaultItemId = null; $('#vault').close(); }
+      ui.tab = 'tickets'; renderAll();
+      break;
+    case 'check-update': checkForAppUpdate(true); break;
     case 'open-sync': ui.tab = 'settings'; ui.settingsSub = 'sync'; renderAll(); setTimeout(() => $('#syncCard')?.scrollIntoView({behavior:'smooth'}), 50); break;
     case 'install-pwa': {
       if(deferredInstallPrompt){
@@ -2484,11 +2667,36 @@ window.addEventListener('appinstalled', () => {
   toast('App installed ✔');
 });
 
+let swReg = null, swReloading = false;
+async function checkForAppUpdate(manual=false){
+  if(!('serviceWorker' in navigator)){ if(manual) toast('Offline app updates need HTTPS'); return; }
+  try{
+    const reg = swReg || await navigator.serviceWorker.getRegistration();
+    if(!reg){ if(manual) toast('App is already on the latest version (' + APP_BUILD + ')'); return; }
+    await reg.update();
+    if(manual){
+      if(reg.installing || reg.waiting) toast('Downloading latest update…');
+      else toast('Already up to date (' + APP_BUILD + ') ✔');
+    }
+  }catch(e){ if(manual) toast('Could not check updates offline'); }
+}
 if('serviceWorker' in navigator){
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if(!hadController || swReloading) return;
+    swReloading = true;
+    toast('Updated to latest version — refreshing…', 1800);
+    setTimeout(() => location.reload(), 350);
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').then(() => {
+    navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).then(reg => {
+      swReg = reg;
+      reg.update().catch(() => {});
       setTimeout(queryTileCacheStatus, 400);
     }).catch(() => {});
+  });
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState === 'visible' && navigator.onLine) checkForAppUpdate(false);
   });
   navigator.serviceWorker.addEventListener('message', ev => {
     const d = ev.data || {};
@@ -2512,6 +2720,7 @@ if('serviceWorker' in navigator){
   });
 }
 window.addEventListener('online', () => {
+  checkForAppUpdate(false);
   const cfg = syncState.cfg || loadSyncCfg();
   if(cfg && cfg.apiKey && cfg.pin){
     if(syncState.fb){
@@ -2540,10 +2749,10 @@ function handleStartupHash(){
   }
   if(h.startsWith('tab=')){
     const t = h.slice(4);
-    if(['plan','map','calendar','fees','checklist','settings'].includes(t)) ui.tab = t;
+    if(['plan','tickets','map','calendar','fees','checklist','settings'].includes(t)) ui.tab = t;
   }
   if(h === 'tickets=all'){
-    setTimeout(() => openAllTicketsVault(), 120);
+    ui.tab = 'tickets';
   }
   return null;
 }

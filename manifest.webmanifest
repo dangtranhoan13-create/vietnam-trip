@@ -45,12 +45,12 @@
     {
       "name": "Ticket Vault",
       "short_name": "Tickets",
-      "url": "./vietnam-trip-planner.html#tickets=all"
+      "url": "./vietnam-trip-planner.html#tab=tickets"
     },
     {
-      "name": "Fees & Budget",
-      "short_name": "Fees",
-      "url": "./vietnam-trip-planner.html#tab=fees"
+      "name": "10-Day Calendar",
+      "short_name": "Calendar",
+      "url": "./vietnam-trip-planner.html#tab=calendar"
     }
   ]
 }

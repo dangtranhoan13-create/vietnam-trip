@@ -1,8 +1,12 @@
-# Keep personal trip backup and local Firebase configs out of public GitHub repo
+# Keep personal trip backup and local helper scripts out of public GitHub repo
 json.json
 firebase/
 .firebase/
 firebase.json
 README.md
+deploy.mjs
+package.json
+push.cmd
+.vscode/
 .DS_Store
 Thumbs.db
