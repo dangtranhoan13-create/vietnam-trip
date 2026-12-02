@@ -537,7 +537,7 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
    Model
    ========================================================= */
 const STORE_KEY = 'vn-trip-planner-2026-v1';
-const APP_BUILD = 'v6';
+const APP_BUILD = 'v7';
 const TYPES = {
   flight:   {icon:'✈️', label:'Flight',    cat:'transport', move:true, color:'#2563eb', dash:'8 8'},
   bus:      {icon:'🚌', label:'Bus',       cat:'transport', move:true, color:'#0891b2'},
@@ -756,11 +756,20 @@ function applyHaGiangLoop(st, start){
 }
 
 function hasUndo(){ try{ return !!localStorage.getItem(STORE_KEY + '-undo'); }catch(e){ return false; } }
+function validCoords(p){
+  return !!p && p.lat !== '' && p.lng !== '' && p.lat != null && p.lng != null
+    && Number.isFinite(+p.lat) && Number.isFinite(+p.lng)
+    && Math.abs(+p.lat) <= 90 && Math.abs(+p.lng) <= 180;
+}
 function normalizeState(s){
   if(!s) return s;
   (s.items||[]).forEach(it => { if(!Array.isArray(it.attachments)) it.attachments = []; });
   if(!s.checklist) s.checklist = [];
   if(!s.places) s.places = {};
+  Object.values(s.places).forEach(p => {
+    if(!p || typeof p !== 'object') return;
+    if(validCoords(p)){ p.lat = +p.lat; p.lng = +p.lng; }
+  });
   if(!s.dayInfo) s.dayInfo = {};
   return s;
 }
@@ -1058,21 +1067,23 @@ async function connectSync(cfg, opts={}){
     const data = doc.data() || {};
     if(data.updatedBy === DEVICE_ID){ setSyncStatus('live'); return; }
     if(!data.json) return;
+    let remote = null;
     try{
-      const remote = JSON.parse(data.json);
-      if(!remote.items || !remote.people) return;
-      applyingRemote = true;
+      remote = JSON.parse(data.json);
+    }catch(e){ setSyncStatus('error', e.message); return; }
+    if(!remote || !remote.items || !remote.people) return;
+    applyingRemote = true;
+    try{
       S = normalizeState(Object.assign(sample(), remote));
       try{ localStorage.setItem(STORE_KEY, JSON.stringify(S)); }catch(e){}
       setDirty(false);
       lastFitDay = null;
-      renderAll();
       setSyncStatus('live');
-    }catch(e){ setSyncStatus('error', e.message); }
-    finally{ applyingRemote = false; }
+      try{ renderAll(); }catch(e){ console.warn('renderAll after sync', e); }
+    }finally{ applyingRemote = false; }
   }, err => setSyncStatus('error', err.message));
   setSyncStatus('live');
-  renderAll();
+  try{ renderAll(); }catch(e){ console.warn('renderAll after connect', e); }
   syncPendingAttachments().catch(() => {});
 }
 async function pullCloudNow(){
@@ -1141,12 +1152,12 @@ function destPlace(it){
   return place(it.place);
 }
 function mapsUrl(p){
-  if(!p) return '';
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.lat+','+p.lng)}&travelmode=driving`;
+  if(!validCoords(p)) return '';
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent((+p.lat)+','+(+p.lng))}&travelmode=driving`;
 }
 function grabUrl(p){
-  if(!p) return '';
-  return `grab://open?screenType=BOOKING&dropOffLatitude=${p.lat}&dropOffLongitude=${p.lng}`;
+  if(!validCoords(p)) return '';
+  return `grab://open?screenType=BOOKING&dropOffLatitude=${+p.lat}&dropOffLongitude=${+p.lng}`;
 }
 
 async function addTicketFiles(itemId, files){
@@ -1738,7 +1749,7 @@ function openMapSheet(placeId){
   box.innerHTML = `<div class="map-sheet-head">
       <div class="map-sheet-ico">${emo}</div>
       <div class="grow">
-        <div class="kicker">${its.length ? `Day ${[...new Set(its.map(i => dayNo(i.date)))].join(' · ')}` : 'Saved place'} · ${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</div>
+        <div class="kicker">${its.length ? `Day ${[...new Set(its.map(i => dayNo(i.date)))].join(' · ')}` : 'Saved place'}${validCoords(p) ? ` · ${(+p.lat).toFixed(4)}, ${(+p.lng).toFixed(4)}` : ''}</div>
         <h3 style="margin:2px 0 0;font-size:16px">${esc(p.name)}</h3>
       </div>
       <button class="btn sm ghost" data-action="close-map-sheet" title="Close">✕</button>
@@ -1805,14 +1816,24 @@ function initMap(){
     L.popup().setLatLng(e.latlng).setContent(box).openOn(map);
   });
 }
+function isMapVisible(){
+  const el = $('#map');
+  return !!(map && el && el.offsetWidth > 20 && el.offsetHeight > 20);
+}
+function safeMapPad(maxPad=60){
+  const el = $('#map');
+  if(!el) return [24, 24];
+  const p = Math.max(12, Math.min(maxPad, Math.floor(Math.min(el.offsetWidth, el.offsetHeight) / 4)));
+  return [p, p];
+}
 function legPoints(it){
-  const raw = [it.from, ...(it.via||[]), it.to].map(place).filter(Boolean).map(p => [p.lat, p.lng]);
+  const raw = [it.from, ...(it.via||[]), it.to].map(place).filter(validCoords).map(p => [+p.lat, +p.lng]);
   if(it.type === 'flight' && raw.length === 2) return curveArc(raw[0], raw[1]);
   return raw;
 }
 function itemPoints(it){
   if(typeOf(it).move && (it.from || it.to)) return legPoints(it);
-  const p = place(it.place); return p ? [[p.lat, p.lng]] : [];
+  const p = place(it.place); return validCoords(p) ? [[+p.lat, +p.lng]] : [];
 }
 function renderMap(){
   renderMapDaysBar();
@@ -1859,12 +1880,12 @@ function renderMap(){
   const used = new Set();
   S.items.forEach(it => [it.place, it.from, it.to, ...(it.via||[])].forEach(x => x && used.add(x)));
   used.forEach(id => {
-    const p = place(id); if(!p) return;
+    const p = place(id); if(!validCoords(p)) return;
     const nums = dayDates(id); const on = activePlaces.has(id);
     const lbl = nums.length > 3 ? `${nums[0]}–${nums[nums.length-1]}` : nums.join('·');
     const emo = placeEmoji(id, p);
     const cls = (!showAll && on) ? 'on' : (on || p.major ? '' : 'dim');
-    const marker = L.marker([p.lat, p.lng], {
+    const marker = L.marker([+p.lat, +p.lng], {
       zIndexOffset: (!showAll && on) ? 1200 : (p.major ? 600 : 100),
       icon:L.divIcon({
         className:'pin-wrap',
@@ -1881,18 +1902,22 @@ function renderMap(){
   });
 
   const fitKey = showAll ? 'ALL' : d;
-  if(lastFitDay !== fitKey){
+  if(isMapVisible() && lastFitDay !== fitKey){
     lastFitDay = fitKey;
-    const pts = [...activePlaces].map(place).filter(Boolean).map(p => [p.lat, p.lng]);
-    if(pts.length > 1) map.flyToBounds(pts, {padding:[70,70], maxZoom:11, duration:.75});
-    else if(pts.length === 1) map.flyTo(pts[0], 11, {duration:.75});
+    const pts = [...activePlaces].map(place).filter(validCoords).map(p => [+p.lat, +p.lng]);
+    try{
+      if(pts.length > 1) map.flyToBounds(pts, {padding:safeMapPad(65), maxZoom:11, duration:.75});
+      else if(pts.length === 1) map.flyTo(pts[0], 11, {duration:.75});
+    }catch(e){ console.warn('map fly skipped', e); }
   }
   if(ui.mapPlaceId && !place(ui.mapPlaceId)) closeMapSheet();
 }
 function fitAll(){
-  if(!map) return;
-  const pts = []; Object.values(S.places).forEach(p => pts.push([p.lat, p.lng]));
-  if(pts.length) map.fitBounds(pts, {padding:[55,55]});
+  if(!isMapVisible()) return;
+  const pts = Object.values(S.places).filter(validCoords).map(p => [+p.lat, +p.lng]);
+  if(pts.length){
+    try{ map.fitBounds(pts, {padding:safeMapPad(55)}); }catch(e){ console.warn('fitAll skipped', e); }
+  }
 }
 
 /* ---------- calendar (focused on trip days only) ---------- */
@@ -2556,11 +2581,13 @@ document.addEventListener('click', e => {
       if(isMobile){ ui.tab = 'map'; ui.mapFilter = 'day'; renderAll(); }
       const p = destPlace(it);
       setTimeout(() => {
-        if(!map) return;
+        if(!isMapVisible()) return;
         map.invalidateSize();
         const pts = itemPoints(it);
-        if(pts.length > 1) map.flyToBounds(pts, {padding:[60,60], maxZoom:12, duration:.8});
-        else if(pts.length) map.flyTo(pts[0], 13, {duration:.8});
+        try{
+          if(pts.length > 1) map.flyToBounds(pts, {padding:safeMapPad(60), maxZoom:12, duration:.8});
+          else if(pts.length) map.flyTo(pts[0], 13, {duration:.8});
+        }catch(e){}
         if(p){ const pid = Object.keys(S.places).find(k => S.places[k] === p); if(pid) openMapSheet(pid); }
       }, isMobile ? 90 : 0);
       break; }

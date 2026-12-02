@@ -2,6 +2,7 @@
 json.json
 firebase/
 .firebase/
+.firebaserc
 firebase.json
 README.md
 deploy.mjs
