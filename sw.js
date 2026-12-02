@@ -1,6 +1,6 @@
 /* Vietnam Trip Planner — offline app shell + normalized map tile cache */
-const SHELL = 'vn-trip-shell-v10';
-const TILES = 'vn-trip-tiles-v3';
+const SHELL = 'vn-trip-shell-v4';
+const TILES = 'vn-trip-tiles-v2';
 const SHELL_URLS = [
   './',
   './index.html',
@@ -19,10 +19,7 @@ const SHELL_URLS = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL);
-    await Promise.allSettled(SHELL_URLS.map(u => {
-      const req = u.startsWith('http') ? u : new Request(u, {cache:'reload'});
-      return cache.add(req);
-    }));
+    await Promise.allSettled(SHELL_URLS.map(u => cache.add(u)));
     self.skipWaiting();
   })());
 });
@@ -37,9 +34,10 @@ self.addEventListener('activate', event => {
 });
 
 function isTile(url){
-  return /arcgisonline\.com\/ArcGIS\/rest\/services\/.*\/MapServer\/tile\//.test(url)
+  return /basemaps\.cartocdn\.com\/rastertiles\//.test(url)
       || /tile\.openstreetmap\.org\//.test(url)
-      || /tile\.opentopomap\.org\//.test(url);
+      || /tile\.opentopomap\.org\//.test(url)
+      || /arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile\//.test(url);
 }
 
 /* Canonicalize subdomain (a/b/c/d -> a) and strip @2x so pre-cached 1x tiles
@@ -101,7 +99,7 @@ self.addEventListener('fetch', event => {
   if(req.mode === 'navigate'){
     event.respondWith((async () => {
       try{
-        const res = await fetch(req, {cache:'no-cache'});
+        const res = await fetch(req);
         if(res && res.ok){
           const cache = await caches.open(SHELL);
           const u = new URL(req.url);
