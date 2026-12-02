@@ -1,6 +1,6 @@
 /* Vietnam Trip Planner — offline app shell + normalized map tile cache */
-const SHELL = 'vn-trip-shell-v9';
-const TILES = 'vn-trip-tiles-v2';
+const SHELL = 'vn-trip-shell-v10';
+const TILES = 'vn-trip-tiles-v3';
 const SHELL_URLS = [
   './',
   './index.html',
@@ -37,10 +37,9 @@ self.addEventListener('activate', event => {
 });
 
 function isTile(url){
-  return /basemaps\.cartocdn\.com\/rastertiles\//.test(url)
+  return /arcgisonline\.com\/ArcGIS\/rest\/services\/.*\/MapServer\/tile\//.test(url)
       || /tile\.openstreetmap\.org\//.test(url)
-      || /tile\.opentopomap\.org\//.test(url)
-      || /arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile\//.test(url);
+      || /tile\.opentopomap\.org\//.test(url);
 }
 
 /* Canonicalize subdomain (a/b/c/d -> a) and strip @2x so pre-cached 1x tiles
