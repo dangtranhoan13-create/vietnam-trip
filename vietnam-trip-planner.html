@@ -71,12 +71,80 @@ h1,h2,h3{margin:0;line-height:1.2}
 .view.on{display:block}
 
 /* ---------- plan view ---------- */
-#view-plan.on{display:grid;grid-template-columns:320px 380px 1fr;height:calc(100vh - 60px)}
-.sidebar{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
-.detail{border-right:1px solid var(--line);background:var(--panel-2);overflow:auto;padding:16px}
-#map{height:100%;min-height:360px;background:var(--panel-2)}
+#view-plan.on{display:grid;grid-template-columns:310px 390px 1fr;height:calc(100vh - 60px)}
+#planMapSlot{position:relative;height:100%;min-height:360px}
+#view-map.on{display:flex;flex-direction:column;height:calc(100vh - 60px);position:relative}
+.map-stage{position:relative;flex:1;min-height:0;width:100%;height:100%}
+#map{height:100%;width:100%;min-height:320px;background:#e6f4f1}
+#map.map-cute .leaflet-tile-pane{filter:saturate(1.35) brightness(1.03) contrast(.96) hue-rotate(-6deg)}
 .map-off{height:100%;display:grid;place-items:center;color:var(--muted);padding:24px;text-align:center}
 
+/* mobile compact header + sticky day strip (hidden on desktop) */
+.m-plan-top{display:none}
+.m-trip-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:linear-gradient(135deg,var(--accent) 0%,#115e59 100%);color:#fff;cursor:pointer}
+.m-trip-bar .grow{flex:1;min-width:0}
+.m-trip-bar b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-trip-bar small{opacity:.88;font-size:11.5px}
+.m-trip-pill{background:rgba(255,255,255,.18);padding:4px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.m-trip-expand{padding:12px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.day-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:60px;z-index:900;-webkit-overflow-scrolling:touch}
+.day-strip::-webkit-scrollbar{display:none}
+.dpill{flex:none;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);border-radius:12px;padding:6px 11px;cursor:pointer;text-align:left;min-width:68px;transition:all .15s}
+.dpill span{display:block;font-size:10px;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:.04em}
+.dpill b{display:block;font-size:12.5px}
+.dpill.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 4px 12px rgba(15,118,110,.25)}
+.dpill.on span{color:rgba(255,255,255,.85)}
+.seg-bar{display:flex;gap:4px;padding:4px;background:var(--panel-2);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow-x:auto;scrollbar-width:none}
+.seg-bar::-webkit-scrollbar{display:none}
+.seg{flex:1;border:0;background:transparent;padding:8px 10px;border-radius:9px;font-weight:700;font-size:12.5px;color:var(--muted);cursor:pointer;white-space:nowrap;transition:all .15s}
+.seg.on{background:var(--panel);color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.m-quick-bar{display:none;gap:6px;padding:8px 12px 0;align-items:center}
+.sticky-map-toggle{display:none;position:fixed;left:16px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:1100;border:0;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:999px;font-weight:700;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.28);cursor:pointer;align-items:center;gap:7px}
+.sticky-map-toggle[hidden]{display:none!important}
+
+/* map overlays */
+.map-top-bar{position:absolute;top:10px;left:10px;right:10px;z-index:550;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.map-days{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;padding-bottom:2px}
+.map-days::-webkit-scrollbar{display:none}
+.mdpill{flex:none;border:1px solid rgba(0,0,0,.1);background:color-mix(in srgb,var(--panel) 92%,transparent);backdrop-filter:blur(8px);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.mdpill.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.map-controls-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+.map-styles{display:flex;gap:4px;background:color-mix(in srgb,var(--panel) 92%,transparent);backdrop-filter:blur(8px);padding:4px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.14);pointer-events:auto;border:1px solid var(--line)}
+.map-styles button{border:0;background:transparent;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;cursor:pointer;color:var(--muted);white-space:nowrap}
+.map-styles button.on{background:var(--accent);color:var(--accent-ink)}
+.map-tools{display:flex;flex-direction:column;gap:6px;pointer-events:auto}
+.map-tool-btn{border:1px solid var(--line);background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(8px);color:var(--ink);border-radius:12px;padding:7px 10px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.14);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.map-tool-btn:hover{border-color:var(--accent)}
+.map-sheet{position:absolute;left:12px;right:12px;bottom:14px;z-index:600;max-width:440px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);animation:sheetUp .18s ease-out}
+.map-sheet[hidden]{display:none!important}
+@keyframes sheetUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+.map-sheet-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px}
+.map-sheet-ico{width:40px;height:40px;border-radius:12px;background:var(--accent-soft);display:grid;place-items:center;font-size:21px;flex:none}
+.map-sheet-items{display:flex;flex-direction:column;gap:6px;max-height:160px;overflow:auto;margin:8px 0}
+.map-sheet-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--panel-2);font-size:12.5px}
+.map-sheet-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+
+/* cute leaflet pins & hover tooltips */
+.pin-wrap{background:none;border:0}
+.cute-pin{display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 6px;border-radius:999px;background:#fff;color:#1c2626;border:2.5px solid #0f766e;box-shadow:0 4px 12px rgba(15,40,40,.24);font-weight:800;font-size:11px;white-space:nowrap;transform:translate(-50%,-50%);transition:transform .15s}
+.cute-pin:hover{transform:translate(-50%,-58%) scale(1.08)}
+.cute-pin .pe{font-size:15px;line-height:1}
+.cute-pin .pd{background:#e3f1ee;color:#0f766e;padding:1px 5px;border-radius:999px;font-size:10px;font-weight:800}
+.cute-pin.dim{opacity:.78;border-color:#94a3b8;padding:3px 6px;transform:translate(-50%,-50%) scale(.9)}
+.cute-pin.dim .pd{background:#f1f5f9;color:#475569}
+.cute-pin.on{border-color:#f97316;background:linear-gradient(135deg,#fff7ed,#ffffff);box-shadow:0 0 0 5px rgba(249,115,22,.22),0 6px 16px rgba(249,115,22,.32);transform:translate(-50%,-50%) scale(1.08)}
+.cute-pin.on .pd{background:#f97316;color:#fff}
+.me-dot{width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,235,.28)}
+.mode{width:28px;height:28px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.28);border:2px solid #fff}
+.leaflet-tooltip.tip{font:600 12px "Be Vietnam Pro",sans-serif;border-radius:12px;padding:8px 10px;border:1px solid #e5dfd2;box-shadow:0 8px 24px rgba(0,0,0,.16);background:#fff;color:#1c2626;max-width:260px;white-space:normal}
+.tip-head{display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;margin-bottom:3px}
+.tip-days{font-size:10.5px;color:#0f766e;font-weight:700;margin-bottom:4px}
+.tip-line{font-size:11.5px;color:#475569;padding:2px 0;border-top:1px dashed #ece6da;display:flex;gap:5px}
+.tip-foot{font-size:10.5px;color:#0f766e;font-weight:700;margin-top:4px}
+.pop{font:13px "Be Vietnam Pro",sans-serif}
+
+.sidebar{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
+.detail{border-right:1px solid var(--line);background:var(--panel-2);overflow:auto;padding:16px}
 .trip-card{background:linear-gradient(135deg,var(--accent) 0%,#115e59 100%);color:#fff;border-radius:var(--radius);padding:16px;margin-bottom:16px}
 .trip-card .kicker{color:#a7f3d0}
 .trip-card h1{font-size:20px;margin:4px 0 4px}
@@ -123,15 +191,6 @@ h1,h2,h3{margin:0;line-height:1.2}
 .banner p{margin:0 0 8px}
 .day-total{display:flex;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-size:13px}
 .empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px;margin-bottom:8px}
-
-/* leaflet bits */
-.pin-wrap{background:none;border:0}
-.pin{min-width:30px;height:30px;padding:0 6px;border-radius:999px;background:#0f766e;color:#fff;display:grid;place-items:center;font-weight:800;font-size:11px;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);white-space:nowrap}
-.pin.dim{background:#5b7a77;opacity:.75}
-.pin.on{background:#e76f51;transform:scale(1.15)}
-.mode{width:26px;height:26px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:14px;box-shadow:0 1px 4px rgba(0,0,0,.35)}
-.leaflet-tooltip.tip{font:600 12px "Be Vietnam Pro",sans-serif;border-radius:8px;padding:3px 8px}
-.pop{font:13px "Be Vietnam Pro",sans-serif}
 
 /* ---------- generic pages ---------- */
 .page{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
@@ -267,27 +326,35 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 
 /* responsive */
 @media (max-width:1180px){
-  #view-plan.on{grid-template-columns:300px 1fr;grid-template-rows:auto 460px;height:auto}
+  #view-plan.on{grid-template-columns:280px 1fr;grid-template-rows:auto 440px;height:auto}
   .sidebar,.detail{max-height:calc(100vh - 60px)}
-  #map{grid-column:1/-1;border-top:1px solid var(--line)}
+  #planMapSlot{grid-column:1/-1;border-top:1px solid var(--line);height:440px}
 }
 @media (max-width:760px){
-  #view-plan.on{grid-template-columns:1fr;grid-template-rows:auto}
-  .sidebar,.detail{max-height:none;border-right:0;border-bottom:1px solid var(--line)}
-  #map{height:420px}
+  #view-plan.on{display:block;height:auto}
+  .sidebar{display:none}
+  #planMapSlot{display:none}
+  .m-plan-top{display:block}
+  .m-quick-bar{display:flex}
+  .detail{max-height:none;border-right:0;border-bottom:0;padding:12px 12px 96px;background:var(--bg)}
+  #view-map.on{height:calc(100dvh - 60px - 62px - env(safe-area-inset-bottom))}
+  .map-sheet{bottom:10px}
   .cols{grid-template-columns:1fr}
   .brand span.txt{display:none}
   .cal{grid-template-columns:1fr}
   .cal .wd,.cell.out{display:none}
   .cell{min-height:0}
   .bar-row{grid-template-columns:80px 1fr 90px}
-  .topbar{padding-right:8px}
+  .topbar{padding:0 10px;gap:8px}
   .topbar .tabs{display:none}
   .bottom-nav{display:flex}
   body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
   .fab{display:grid}
-  .item{grid-template-columns:48px 34px 1fr}
-  .item-actions{grid-column:1/-1;justify-content:flex-end;padding-top:6px}
+  .sticky-map-toggle{display:inline-flex}
+  .item{grid-template-columns:46px 34px 1fr;padding:12px}
+  .item-actions{grid-column:1/-1;justify-content:flex-start;padding-top:8px;border-top:1px dashed var(--line);margin-top:4px}
+  .page{padding:14px 12px 90px}
+  .map-styles button{padding:5px 7px;font-size:11px}
 }
 .sync-pill{border:1px solid var(--line);background:var(--panel-2);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;white-space:nowrap;color:var(--muted);cursor:pointer}
 .sync-pill.live{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
@@ -326,17 +393,18 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 <header class="topbar">
   <div class="brand"><div class="logo">🧭</div><span class="txt">Trip Planner</span></div>
   <nav class="tabs" id="tabs">
-    <button class="tab" data-action="tab" data-tab="plan">🗺️ Plan & Map</button>
+    <button class="tab" data-action="tab" data-tab="plan">📋 Plan</button>
+    <button class="tab" data-action="tab" data-tab="map">🗺️ Map</button>
     <button class="tab" data-action="tab" data-tab="calendar">📅 Calendar</button>
     <button class="tab" data-action="tab" data-tab="fees">💰 Fees</button>
     <button class="tab" data-action="tab" data-tab="checklist">✅ Checklist</button>
-    <button class="tab" data-action="tab" data-tab="settings">👥 People & Settings</button>
+    <button class="tab" data-action="tab" data-tab="settings">⚙️ Settings</button>
   </nav>
   <button class="btn sm" id="allTicketsBtn" data-action="all-tickets" title="Open Ticket Vault">🎫<span class="txt" id="ticketCount"> Tickets</span></button>
   <button class="btn sm" id="installBtn" data-action="install-pwa" hidden title="Install app on this device">📲<span class="txt"> Install</span></button>
   <button class="sync-pill" id="syncPill" data-action="open-sync" title="Cloud sync">Local</button>
   <details class="menu" id="exportMenu">
-    <summary class="btn primary">⬇ Export</summary>
+    <summary class="btn primary">⬇<span class="txt"> Export</span></summary>
     <div class="menu-list">
       <button data-action="export-print">🖨️<span>Print / Save as PDF<small>A4 itinerary with map & budget</small></span></button>
       <button data-action="export-png">🖼️<span>Share image (PNG)<small>One tall image for LINE / Messenger</small></span></button>
@@ -352,10 +420,32 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 
 <main>
   <section class="view" id="view-plan">
+    <div class="m-plan-top" id="mPlanTop"></div>
     <aside class="sidebar" id="sidebar"></aside>
     <section class="detail" id="detail"></section>
-    <div id="map"></div>
+    <div id="planMapSlot">
+      <div class="map-stage" id="mapStage">
+        <div class="map-top-bar">
+          <div class="map-days" id="mapDays"></div>
+          <div class="map-controls-row">
+            <div class="map-styles" id="mapStyles">
+              <button data-action="map-style" data-style="cute">🎨 Cute</button>
+              <button data-action="map-style" data-style="clean">🗺️ Clean</button>
+              <button data-action="map-style" data-style="terrain">🏔️ Terrain</button>
+              <button data-action="map-style" data-style="sat">🛰️ Sat</button>
+            </div>
+            <div class="map-tools">
+              <button class="map-tool-btn" data-action="map-locate" title="Show my GPS location">📍 Me</button>
+              <button class="map-tool-btn" data-action="map-fit" title="Show whole trip">🌏 All</button>
+            </div>
+          </div>
+        </div>
+        <div id="map" class="map-cute"></div>
+        <div class="map-sheet" id="mapSheet" hidden></div>
+      </div>
+    </div>
   </section>
+  <section class="view" id="view-map"></section>
   <section class="view" id="view-calendar"></section>
   <section class="view" id="view-fees"></section>
   <section class="view" id="view-checklist"></section>
@@ -365,12 +455,13 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 <dialog id="editor"><form class="dlg" id="editForm" method="dialog"></form></dialog>
 <dialog id="vault"><div class="dlg vault" id="vaultBody"></div></dialog>
 <nav class="bottom-nav" id="bottomNav" aria-label="Main">
-  <button class="tab" data-action="tab" data-tab="plan">🗺️<span>Plan</span></button>
-  <button class="tab" data-action="tab" data-tab="calendar">📅<span>Cal</span></button>
+  <button class="tab" data-action="tab" data-tab="plan">📋<span>Plan</span></button>
+  <button class="tab" data-action="tab" data-tab="map">🗺️<span>Map</span></button>
   <button class="tab" data-action="tab" data-tab="fees">💰<span>Fees</span></button>
   <button class="tab" data-action="tab" data-tab="checklist">✅<span>List</span></button>
   <button class="tab" data-action="tab" data-tab="settings">⚙️<span>More</span></button>
 </nav>
+<button class="sticky-map-toggle" id="mapToggleBtn" data-action="toggle-map-view" hidden>🗺️ Map</button>
 <button class="fab" id="fabAdd" data-action="fab-add" title="Add item" hidden>+</button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="report"></div>
@@ -621,7 +712,12 @@ function save(){
 
 let S = load() || sample();
 normalizeState(S);
-const ui = { tab:'plan', day:S.startDate, attachItemId:null };
+const ui = {
+  tab:'plan', day:S.startDate, attachItemId:null,
+  tripOpen:false, feesSub:'summary', settingsSub:'sync',
+  mapStyle:(() => { try{ return localStorage.getItem(STORE_KEY + '-mapstyle') || 'cute'; }catch(e){ return 'cute'; } })(),
+  mapFilter:'day', mapPlaceId:null,
+};
 
 /* =========================================================
    IndexedDB tickets + PWA + Firebase PIN sync
@@ -1004,6 +1100,7 @@ async function addTicketFiles(itemId, files){
   save(); renderAll();
   if($('#editor').open && (editingId === itemId || $('#editForm').dataset.newId === itemId)) refreshAttachList(itemId);
   if($('#vault').open && openVaultItemId === itemId) openVault(itemId);
+  if(ui.mapPlaceId) openMapSheet(ui.mapPlaceId);
   if(added) toast(`Saved ${added} ticket${added>1?'s':''} offline${syncState.fb && navigator.onLine ? ' & cloud' : ''} ✔`);
 }
 async function removeTicket(itemId, fileId){
@@ -1091,7 +1188,7 @@ async function openVault(itemId){
   }
   const foot = document.createElement('div');
   foot.className = 'dlg-foot';
-  foot.innerHTML = `<button class="btn sm" data-action="all-tickets">All tickets</button><span class="sp"></span><button class="btn" data-action="close-vault">Close</button>`;
+  foot.innerHTML = `<button class="btn sm" data-action="all-tickets">All tickets</button><button class="btn sm" data-action="edit-from-vault" data-id="${itemId}">✏️ Edit item</button><span class="sp"></span><button class="btn" data-action="close-vault">Close</button>`;
   body.appendChild(foot);
   if(!$('#vault').open) $('#vault').showModal();
 }
@@ -1287,16 +1384,62 @@ function renderAll(skip){
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === ui.tab));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-'+ui.tab));
   const fab = $('#fabAdd'); if(fab) fab.hidden = ui.tab !== 'plan';
+  const mt = $('#mapToggleBtn');
+  if(mt){
+    if(ui.tab === 'plan'){
+      mt.hidden = false;
+      mt.innerHTML = `🗺️ Map · Day ${dayNo(ui.day)}`;
+    } else if(ui.tab === 'map' && !ui.mapPlaceId){
+      mt.hidden = false;
+      mt.innerHTML = `📋 Back to Plan`;
+    } else {
+      mt.hidden = true;
+    }
+  }
   const tc = $('#ticketCount');
   if(tc){ const n = totalTicketsCount(); tc.textContent = n ? ` Tickets (${n})` : ' Tickets'; }
   const days = tripDays();
   if(!days.includes(ui.day)) ui.day = days[0];
   const R = (id, fn) => { const el = document.getElementById(id); if(el && el !== skip) fn(el); };
-  if(ui.tab === 'plan'){ R('sidebar', renderSidebar); R('detail', renderDetail); renderMap(); }
+  if(ui.tab === 'plan' || ui.tab === 'map') mountMapStage();
+  if(ui.tab === 'plan'){ R('mPlanTop', renderMobilePlanTop); R('sidebar', renderSidebar); R('detail', renderDetail); renderMap(); }
+  if(ui.tab === 'map'){ renderMap(); }
   if(ui.tab === 'calendar') R('view-calendar', renderCalendar);
   if(ui.tab === 'fees') R('view-fees', renderFees);
   if(ui.tab === 'checklist') R('view-checklist', renderChecklist);
   if(ui.tab === 'settings'){ R('view-settings', renderSettings); updateTileUI(); queryTileCacheStatus(); }
+}
+
+function renderMobilePlanTop(el){
+  const days = tripDays(), tot = totalNTD(), n = S.people.length || 1;
+  let h = `<div class="m-trip-bar" data-action="toggle-trip-summary">
+    <div class="grow"><b>${esc(S.title)}</b><small>📅 ${fmtShort(S.startDate)}–${fmtShort(S.endDate)} · ${days.length}d · ${n} travelers</small></div>
+    <span class="m-trip-pill">${fmtMoney(tot/n,'NTD')}/pp</span>
+    <span>${ui.tripOpen ? '▴' : '▾'}</span>
+  </div>`;
+  if(ui.tripOpen){
+    h += `<div class="m-trip-expand">
+      <div class="muted" style="font-size:12px;margin-bottom:8px">${esc(S.subtitle)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="avatars" style="margin:0">${S.people.map(p => `<div class="av" title="${esc(p.name)}" style="background:${esc(p.color)}">${esc(initials(p.name))}</div>`).join('')}</div>
+        <div style="font-size:12.5px">Total <b>${fmtMoney(tot,'NTD')}</b> · <span class="muted">${fmtMoney(tot*S.rates.vndPerNtd,'VND')}</span></div>
+      </div>
+      <div class="add-row" style="margin:10px 0 0">
+        <button class="btn sm" data-action="tab" data-tab="calendar">📅 Month Calendar</button>
+        <button class="btn sm" data-action="all-tickets">🎫 All Tickets (${totalTicketsCount()})</button>
+      </div>
+    </div>`;
+  }
+  h += `<div class="day-strip" id="dayStrip">` + days.map(d => {
+    const its = itemsOn(d);
+    const hasTix = its.some(i => attOf(i).length);
+    return `<button class="dpill ${d===ui.day?'on':''}" data-action="select-day" data-date="${d}">
+      <span>Day ${dayNo(d)}${hasTix?' 🎫':''}</span><b>${fmtShort(d)} ${WD[pd(d).getDay()]}</b>
+    </button>`;
+  }).join('') + `</div>`;
+  el.innerHTML = h;
+  const active = el.querySelector('.dpill.on');
+  if(active) active.scrollIntoView({inline:'center', block:'nearest'});
 }
 
 function renderSidebar(el){
@@ -1355,10 +1498,13 @@ function renderDetail(el){
         <div class="badges">${costBadge(it)}${it.booking ? `<span class="badge">🎫 ${esc(it.booking)}</span>` : ''}${attOf(it).length ? `<span class="badge ok">📎 ${attOf(it).length}</span>` : ''}</div>
       </div>
       <div class="item-actions">
-        ${attOf(it).length ? `<button class="btn sm primary" data-action="view-tickets" data-id="${it.id}" title="View attached tickets">🎫 ${attOf(it).length > 1 ? 'Tickets ('+attOf(it).length+')' : 'View Ticket'}</button>` : ''}
-        ${destPlace(it) ? `<a class="btn sm" href="${mapsUrl(destPlace(it))}" target="_blank" rel="noopener" title="Navigate with Google Maps">🗺️ Map</a>
+        ${attOf(it).length
+          ? `<button class="btn sm primary" data-action="view-tickets" data-id="${it.id}" title="View attached tickets">🎫 ${attOf(it).length > 1 ? 'Tickets ('+attOf(it).length+')' : 'Ticket'}</button>
+             <label class="btn sm file-btn" title="Attach another photo or PDF">+📎<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>`
+          : `<label class="btn sm file-btn" title="Attach boarding pass, screenshot, or PDF">+🎫 PDF/Photo<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>`}
+        ${destPlace(it) ? `<a class="btn sm" href="${mapsUrl(destPlace(it))}" target="_blank" rel="noopener" title="Navigate with Google Maps">🗺️ Nav</a>
         <a class="btn sm" href="${grabUrl(destPlace(it))}" title="Open in Grab">🚕</a>` : ''}
-        <button class="btn sm ghost" data-action="edit-item" data-id="${it.id}" title="Edit">✏️</button>
+        <button class="btn sm" data-action="edit-item" data-id="${it.id}" title="Edit item">✏️ Edit</button>
       </div>
     </div>`;
   });
@@ -1373,38 +1519,183 @@ function renderDetail(el){
 }
 
 /* ---------- map ---------- */
-let map = null, mapLayer = null, lastFitDay = null;
+let map = null, mapLayer = null, baseTileLayer = null, meMarker = null, lastFitDay = null;
+const MAP_TILE_STYLES = {
+  cute:    { url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', opt:{ attribution:'&copy; OpenStreetMap &copy; CARTO', subdomains:'abcd', maxZoom:19 }, cute:true },
+  clean:   { url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', opt:{ attribution:'&copy; OpenStreetMap &copy; CARTO', subdomains:'abcd', maxZoom:19 }, cute:false },
+  terrain: { url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', opt:{ attribution:'&copy; OpenStreetMap &copy; OpenTopoMap', subdomains:'abc', maxZoom:17 }, cute:false },
+  sat:     { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', opt:{ attribution:'&copy; Esri', maxZoom:18 }, cute:false },
+};
+function placeEmoji(id, p){
+  const s = ((id||'') + ' ' + ((p&&p.name)||'')).toLowerCase();
+  if(/tpe|sgn|airport|taoyuan|nội bài/.test(s)) return '✈️';
+  if(/bmt|buôn ma thuột|coffee/.test(s)) return '☕';
+  if(/drn|dgi|fall|thác|water/.test(s)) return '💧';
+  if(/tsan|lak|river|lake|nho quế|hồ/.test(s)) return '🛶';
+  if(/mpl|qba|bsum|tma|pass|gate|đèo|cổng/.test(s)) return '🏔️';
+  if(/lcu|cbac|flag|cực bắc/.test(s)) return '🚩';
+  if(/han|hà nội|old quarter/.test(s)) return '🏮';
+  if(/hgg|hà giang/.test(s)) return '🏍️';
+  if(/llc|dvn|mva|ymi|pca|sla|bdo|easup|village|homestay/.test(s)) return '🏡';
+  const it = S.items.find(i => i.place === id || i.to === id || i.from === id);
+  return it ? typeOf(it).icon : '📍';
+}
+function itemsAtPlace(id){
+  return S.items.filter(it => it.place === id || it.from === id || it.to === id || (it.via||[]).includes(id))
+    .sort((a,b) => sortKey(a) < sortKey(b) ? -1 : 1);
+}
+function curveArc(a, b, steps=22){
+  const dLat = b[0] - a[0], dLng = b[1] - a[1];
+  const dist = Math.hypot(dLat, dLng);
+  if(dist < 0.05) return [a, b];
+  const lift = Math.min(2.6, dist * 0.18);
+  const cx = (a[0] + b[0]) / 2 - (dLng / dist) * lift * 0.55;
+  const cy = (a[1] + b[1]) / 2 + (dLat / dist) * lift * 0.55;
+  const out = [];
+  for(let i=0; i<=steps; i++){
+    const t = i / steps, u = 1 - t;
+    out.push([u*u*a[0] + 2*u*t*cx + t*t*b[0], u*u*a[1] + 2*u*t*cy + t*t*b[1]]);
+  }
+  return out;
+}
+function mountMapStage(){
+  const stage = $('#mapStage'); if(!stage) return;
+  const target = ui.tab === 'map' ? $('#view-map') : $('#planMapSlot');
+  if(target && stage.parentElement !== target){
+    target.appendChild(stage);
+  }
+  if(map) setTimeout(() => map.invalidateSize(), 60);
+}
+function setMapStyle(style){
+  const st = MAP_TILE_STYLES[style] ? style : 'cute';
+  ui.mapStyle = st;
+  try{ localStorage.setItem(STORE_KEY + '-mapstyle', st); }catch(e){}
+  const el = $('#map');
+  if(el) el.classList.toggle('map-cute', !!MAP_TILE_STYLES[st].cute);
+  document.querySelectorAll('#mapStyles button').forEach(b => b.classList.toggle('on', b.dataset.style === st));
+  if(map && window.L){
+    if(baseTileLayer) map.removeLayer(baseTileLayer);
+    const def = MAP_TILE_STYLES[st];
+    baseTileLayer = L.tileLayer(def.url, def.opt).addTo(map);
+    baseTileLayer.bringToBack();
+  }
+}
+function renderMapDaysBar(){
+  const bar = $('#mapDays'); if(!bar) return;
+  const days = tripDays();
+  bar.innerHTML = `<button class="mdpill ${ui.mapFilter==='all'?'on':''}" data-action="map-day" data-date="all">✨ Full Trip</button>` +
+    days.map(d => `<button class="mdpill ${ui.mapFilter==='day' && ui.day===d?'on':''}" data-action="map-day" data-date="${d}">Day ${dayNo(d)} · ${fmtShort(d)}</button>`).join('');
+  document.querySelectorAll('#mapStyles button').forEach(b => b.classList.toggle('on', b.dataset.style === ui.mapStyle));
+  const on = bar.querySelector('.mdpill.on');
+  if(on) on.scrollIntoView({inline:'center', block:'nearest'});
+}
+function placeTooltipHtml(id, p, nums){
+  const emo = placeEmoji(id, p);
+  const its = itemsAtPlace(id);
+  const dayLbl = nums.length ? `Day ${nums.join(', ')}` : 'Saved spot';
+  const rows = its.slice(0, 3).map(it => {
+    const t = typeOf(it);
+    const tix = attOf(it).length ? ' 🎫' : '';
+    return `<div class="tip-line"><span>${t.icon}</span><span><b>${esc(it.time || fmtShort(it.date))}</b> ${esc(it.title)}${tix}</span></div>`;
+  }).join('');
+  const more = its.length > 3 ? `<div class="tip-foot">+${its.length - 3} more · tap to view & navigate</div>` : `<div class="tip-foot">Tap pin for details, tickets & navigate →</div>`;
+  return `<div class="tip-head"><span>${emo}</span><span>${esc(p.name)}</span></div><div class="tip-days">${dayLbl}</div>${rows}${more}`;
+}
+function openMapSheet(placeId){
+  const box = $('#mapSheet'); if(!box) return;
+  const p = place(placeId);
+  if(!p){ closeMapSheet(); return; }
+  ui.mapPlaceId = placeId;
+  const emo = placeEmoji(placeId, p);
+  const its = itemsAtPlace(placeId);
+  const firstDay = its[0] ? its[0].date : ui.day;
+  const mt = $('#mapToggleBtn'); if(mt && ui.tab === 'map') mt.hidden = true;
+  box.innerHTML = `<div class="map-sheet-head">
+      <div class="map-sheet-ico">${emo}</div>
+      <div class="grow">
+        <div class="kicker">${its.length ? `Day ${[...new Set(its.map(i => dayNo(i.date)))].join(' · ')}` : 'Saved place'} · ${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</div>
+        <h3 style="margin:2px 0 0;font-size:16px">${esc(p.name)}</h3>
+      </div>
+      <button class="btn sm ghost" data-action="close-map-sheet" title="Close">✕</button>
+    </div>
+    <div class="map-sheet-items">
+      ${its.length ? its.map(it => {
+        const t = typeOf(it), hasTix = attOf(it).length > 0;
+        return `<div class="map-sheet-row">
+          <span>${t.icon}</span>
+          <div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.title)}</b>
+            <small class="muted">Day ${dayNo(it.date)} · ${esc(it.time || 'Anytime')}${it.booking ? ' · 🎫 ' + esc(it.booking) : ''}</small></div>
+          ${hasTix ? `<button class="btn sm primary" data-action="view-tickets" data-id="${it.id}">🎫</button>` : `<label class="btn sm file-btn" title="Attach ticket/PDF">+🎫<input type="file" accept="image/*,.pdf,application/pdf" multiple data-attach="ticket" data-id="${it.id}"></label>`}
+          <button class="btn sm ghost" data-action="edit-item" data-id="${it.id}" title="Edit">✏️</button>
+        </div>`;
+      }).join('') : `<div class="hint">No scheduled items at this spot yet.</div>`}
+    </div>
+    <div class="map-sheet-acts">
+      <button class="btn sm primary" data-action="open-day" data-date="${firstDay}">📋 Open Day ${dayNo(firstDay)}</button>
+      <a class="btn sm" href="${mapsUrl(p)}" target="_blank" rel="noopener">🗺️ Google Maps</a>
+      <a class="btn sm" href="${grabUrl(p)}">🚕 Grab</a>
+    </div>`;
+  box.hidden = false;
+}
+function closeMapSheet(){
+  ui.mapPlaceId = null;
+  const box = $('#mapSheet'); if(box) box.hidden = true;
+  const mt = $('#mapToggleBtn');
+  if(mt && ui.tab === 'map'){ mt.hidden = false; mt.innerHTML = '📋 Back to Plan'; }
+}
+function locateMe(){
+  if(!navigator.geolocation){ toast('GPS not supported on this device'); return; }
+  toast('Finding your GPS location…');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const {latitude:lat, longitude:lng} = pos.coords;
+    if(!map) return;
+    if(meMarker) map.removeLayer(meMarker);
+    meMarker = L.marker([lat, lng], {
+      zIndexOffset: 2000,
+      icon: L.divIcon({className:'pin-wrap', html:'<div class="me-dot"></div>', iconSize:[16,16], iconAnchor:[8,8]})
+    }).bindTooltip('📍 You are here', {className:'tip', direction:'top'}).addTo(map);
+    map.flyTo([lat, lng], 13, {duration:.9});
+    toast('Centered on your GPS location ✔');
+  }, err => toast('Could not get GPS: ' + err.message, 3200), {enableHighAccuracy:true, timeout:10000});
+}
 function initMap(){
   const el = $('#map');
   if(!window.L){ el.innerHTML = '<div class="map-off">🗺️ The map needs an internet connection (Leaflet could not load).<br>Everything else still works.</div>'; return; }
-  map = L.map(el, {zoomSnap:0.5, worldCopyJump:true}).setView([16.5, 108], 5);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    attribution:'&copy; OpenStreetMap contributors &copy; CARTO', subdomains:'abcd', maxZoom:19 }).addTo(map);
+  map = L.map(el, {zoomSnap:0.5, worldCopyJump:true, zoomControl:false}).setView([16.5, 108], 5);
+  L.control.zoom({position:'bottomright'}).addTo(map);
+  setMapStyle(ui.mapStyle);
   mapLayer = L.layerGroup().addTo(map);
   map.on('click', e => {
+    if(ui.mapPlaceId){ closeMapSheet(); return; }
     const {lat, lng} = e.latlng;
     const box = document.createElement('div'); box.className = 'pop';
-    box.innerHTML = `<b>${lat.toFixed(4)}, ${lng.toFixed(4)}</b><br>`;
-    const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = '+ Save as a place'; b.style.marginTop = '6px';
+    box.innerHTML = `<b>📍 ${lat.toFixed(4)}, ${lng.toFixed(4)}</b><br>`;
+    const b = document.createElement('button'); b.className = 'btn sm primary'; b.textContent = '+ Save as a place'; b.style.marginTop = '6px';
     b.onclick = () => {
       const name = prompt('Name of this place?'); if(!name) return;
       const id = 'x' + uid();
       S.places[id] = {name, short:name, lat:+lat.toFixed(5), lng:+lng.toFixed(5)};
       save(); map.closePopup(); renderAll();
-      alert(`Saved “${name}”. You can now pick it as a place / from / to when editing items.`);
+      toast(`Saved “${name}” ✔`);
     };
     box.appendChild(b);
     L.popup().setLatLng(e.latlng).setContent(box).openOn(map);
   });
 }
-function legPoints(it){ return [it.from, ...(it.via||[]), it.to].map(place).filter(Boolean).map(p => [p.lat, p.lng]); }
+function legPoints(it){
+  const raw = [it.from, ...(it.via||[]), it.to].map(place).filter(Boolean).map(p => [p.lat, p.lng]);
+  if(it.type === 'flight' && raw.length === 2) return curveArc(raw[0], raw[1]);
+  return raw;
+}
 function itemPoints(it){
   if(typeOf(it).move && (it.from || it.to)) return legPoints(it);
   const p = place(it.place); return p ? [[p.lat, p.lng]] : [];
 }
 function renderMap(){
+  renderMapDaysBar();
   if(!map) return;
   mapLayer.clearLayers();
+  const showAll = ui.mapFilter === 'all';
   const d = ui.day;
   const dayDates = id => {
     const out = new Set();
@@ -1416,46 +1707,69 @@ function renderMap(){
   };
   const activePlaces = new Set();
   S.items.forEach(it => {
-    const on = it.date === d || it.endDate === d;
+    const on = showAll || it.date === d || it.endDate === d;
     if(on){ [it.place, it.from, it.to, ...(it.via||[])].forEach(x => x && activePlaces.add(x)); }
   });
-  staysOn(d).forEach(s => s.place && activePlaces.add(s.place));
+  if(!showAll) staysOn(d).forEach(s => s.place && activePlaces.add(s.place));
 
   // legs
   S.items.filter(it => typeOf(it).move && it.from && it.to).sort((a,b) => sortKey(a) < sortKey(b) ? -1 : 1).forEach(it => {
     const pts = legPoints(it); if(pts.length < 2) return;
-    const t = typeOf(it), on = it.date === d || it.endDate === d;
-    const line = L.polyline(pts, {color:t.color, weight:on?5:3, opacity:on?.95:.45, dashArray:t.dash || (it.endDate && it.endDate!==it.date ? '2 8' : null), lineCap:'round'}).addTo(mapLayer);
-    line.bindTooltip(`${t.icon} ${esc(it.title)}<br><small>${fmtDay(it.date)} ${esc(it.time)}</small>`, {sticky:true, className:'tip'});
-    line.on('click', () => { ui.day = it.date; renderAll(); });
-    const mid = pts.length === 2 ? [(pts[0][0]+pts[1][0])/2, (pts[0][1]+pts[1][1])/2] : pts[Math.floor(pts.length/2)];
-    L.marker(mid, {icon:L.divIcon({className:'pin-wrap', html:`<div class="mode" style="${on?'outline:2px solid '+t.color:''}">${t.icon}</div>`, iconSize:[26,26], iconAnchor:[13,13]}), interactive:false}).addTo(mapLayer);
+    const t = typeOf(it), on = showAll || it.date === d || it.endDate === d;
+    const line = L.polyline(pts, {
+      color:t.color, weight:on?4.5:2.5, opacity:on?.9:.32,
+      dashArray:t.dash || (it.endDate && it.endDate!==it.date ? '3 8' : null), lineCap:'round'
+    }).addTo(mapLayer);
+    const tipHtml = `<div class="tip-head"><span>${t.icon}</span><span>${esc(it.title)}</span></div>
+      <div class="tip-days">Day ${dayNo(it.date)} · ${fmtDay(it.date)} ${esc(it.time)}</div>
+      <div class="tip-line">${esc(routeText(it))}</div>`;
+    line.bindTooltip(tipHtml, {sticky:true, className:'tip'});
+    line.on('click', ev => { L.DomEvent.stopPropagation(ev); ui.day = it.date; ui.mapFilter = 'day'; openMapSheet(it.to || it.from); renderMapDaysBar(); });
+    const mid = pts[Math.floor(pts.length / 2)];
+    L.marker(mid, {
+      icon:L.divIcon({className:'pin-wrap', html:`<div class="mode" style="${on?'border-color:'+t.color:'opacity:.65'}">${t.icon}</div>`, iconSize:[28,28], iconAnchor:[14,14]}),
+      interactive:false
+    }).addTo(mapLayer);
   });
-  // places
+
+  // cute emoji pins
   const used = new Set();
   S.items.forEach(it => [it.place, it.from, it.to, ...(it.via||[])].forEach(x => x && used.add(x)));
   used.forEach(id => {
     const p = place(id); if(!p) return;
     const nums = dayDates(id); const on = activePlaces.has(id);
     const lbl = nums.length > 3 ? `${nums[0]}–${nums[nums.length-1]}` : nums.join('·');
-    const cls = on ? 'on' : (p.major ? '' : 'dim');
-    L.marker([p.lat, p.lng], {zIndexOffset: on ? 1000 : (p.major ? 500 : 0),
-      icon:L.divIcon({className:'pin-wrap', html:`<div class="pin ${cls}" title="Day ${lbl}">${lbl || '•'}</div>`, iconSize:[30,30], iconAnchor:[15,15]})})
-      .bindTooltip(esc(p.name), {permanent:!!p.label, direction:'top', offset:[0,-14], className:'tip'})
-      .on('click', () => { const first = S.items.filter(i => [i.place,i.from,i.to].includes(id)).sort((a,b)=>sortKey(a)<sortKey(b)?-1:1)[0]; if(first){ ui.day = first.date; renderAll(); } })
-      .addTo(mapLayer);
+    const emo = placeEmoji(id, p);
+    const cls = (!showAll && on) ? 'on' : (on || p.major ? '' : 'dim');
+    const marker = L.marker([p.lat, p.lng], {
+      zIndexOffset: (!showAll && on) ? 1200 : (p.major ? 600 : 100),
+      icon:L.divIcon({
+        className:'pin-wrap',
+        html:`<div class="cute-pin ${cls}"><span class="pe">${emo}</span>${p.major || (!showAll && on) ? `<span>${esc(p.short || p.name)}</span>` : ''}<span class="pd">${lbl || '•'}</span></div>`,
+        iconSize:[0,0], iconAnchor:[0,0]
+      })
+    });
+    marker.bindTooltip(placeTooltipHtml(id, p, nums), {direction:'top', offset:[0,-18], opacity:1, className:'tip'});
+    marker.on('click', ev => {
+      L.DomEvent.stopPropagation(ev);
+      openMapSheet(id);
+    });
+    marker.addTo(mapLayer);
   });
-  if(lastFitDay !== d){
-    lastFitDay = d;
+
+  const fitKey = showAll ? 'ALL' : d;
+  if(lastFitDay !== fitKey){
+    lastFitDay = fitKey;
     const pts = [...activePlaces].map(place).filter(Boolean).map(p => [p.lat, p.lng]);
-    if(pts.length > 1) map.flyToBounds(pts, {padding:[60,60], maxZoom:11, duration:.8});
-    else if(pts.length === 1) map.flyTo(pts[0], 11, {duration:.8});
+    if(pts.length > 1) map.flyToBounds(pts, {padding:[70,70], maxZoom:11, duration:.75});
+    else if(pts.length === 1) map.flyTo(pts[0], 11, {duration:.75});
   }
+  if(ui.mapPlaceId && !place(ui.mapPlaceId)) closeMapSheet();
 }
 function fitAll(){
   if(!map) return;
   const pts = []; Object.values(S.places).forEach(p => pts.push([p.lat, p.lng]));
-  if(pts.length) map.fitBounds(pts, {padding:[40,40]});
+  if(pts.length) map.fitBounds(pts, {padding:[55,55]});
 }
 
 /* ---------- calendar ---------- */
@@ -1497,53 +1811,63 @@ function renderFees(el){
   const maxDay = Math.max(1, ...dayT);
   const b = balances(), st = settle(b);
   const costItems = S.items.filter(i => +(i.cost||{}).amount).sort((a,b) => sortKey(a) < sortKey(b) ? -1 : 1);
+  const sub = ui.feesSub || 'summary';
   let h = `<div class="page"><h2>Fees & budget</h2>
-    <p class="muted">All amounts are converted to NTD at <b>1 NTD = ${nf.format(S.rates.vndPerNtd)} ₫</b> (change it in People & Settings). Click any row to edit.</p>
-    <div class="tiles">
-      <div class="tile"><small>Trip total</small><b>${fmtMoney(tot,'NTD')}</b><span>${fmtMoney(tot*S.rates.vndPerNtd,'VND')}</span></div>
-      <div class="tile"><small>Per person (average)</small><b>${fmtMoney(tot/n,'NTD')}</b><span>${n} people</span></div>
-      <div class="tile"><small>Confirmed</small><b>${fmtMoney(tot-est,'NTD')}</b><span>${tot?Math.round((tot-est)/tot*100):0}% of total is booked</span></div>
-      <div class="tile"><small>Still estimates</small><b>${fmtMoney(est,'NTD')}</b><span>update as you book</span></div>
-    </div>
-    <div class="cols">
-      <div class="card"><h3>By category</h3>`;
-  Object.entries(CATS).forEach(([k,c]) => {
-    const v = cats[k]; const pct = tot ? v/tot*100 : 0;
-    h += `<div class="bar-row"><span><span class="dot" style="background:${c.color}"></span>${c.label}</span><div class="bar"><i style="width:${pct}%;background:${c.color}"></i></div><span class="v">${fmtMoney(v,'NTD')}</span></div>`;
-  });
-  h += `</div><div class="card"><h3>By day</h3><div class="vbars">`;
-  days.forEach((d,i) => {
-    h += `<div class="vbar" data-action="open-day" data-date="${d}" title="${fmtDay(d)}: ${fmtMoney(dayT[i],'NTD')}"><em>${dayT[i] ? Math.round(dayT[i]/1000)+'k' : ''}</em><i style="height:${dayT[i]/maxDay*80}%"></i><small>${fmtShort(d)}</small></div>`;
-  });
-  h += `</div></div></div>
-    <div class="cols">
-      <div class="card"><h3>Who pays what</h3><div class="scroll-x"><table class="tbl"><thead><tr><th>Person</th><th class="num">Share</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead><tbody>`;
-  S.people.forEach(p => {
-    const v = b[p.id] || {share:0, paid:0}; const bal = v.paid - v.share;
-    h += `<tr><td><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}</td><td class="num">${fmtMoney(v.share,'NTD')}</td><td class="num">${fmtMoney(v.paid,'NTD')}</td><td class="num ${bal>0.5?'pos':bal<-0.5?'neg':''}">${bal>0?'+':''}${fmtMoney(bal,'NTD')}</td></tr>`;
-  });
-  h += `</tbody></table></div><p class="hint">Share = what each person's part costs. Paid = what they paid up front (set the payer on each item).</p></div>
-      <div class="card"><h3>Settle up</h3>`;
-  if(!st.length) h += `<p class="muted">Everyone is even 🎉</p>`;
-  st.forEach(s => {
-    const f = person(s.from), t = person(s.to);
-    h += `<div class="settle"><span class="dot" style="background:${esc(f.color)}"></span><b>${esc(f.name)}</b> pays <span class="dot" style="background:${esc(t.color)};margin-left:4px"></span><b>${esc(t.name)}</b><span style="margin-left:auto" class="num"><b>${fmtMoney(s.amt,'NTD')}</b><br><span class="muted">${fmtMoney(s.amt*S.rates.vndPerNtd,'VND')}</span></span></div>`;
-  });
-  h += `</div></div>
-    <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h3 style="margin:0">All expenses (${costItems.length})</h3><button class="btn sm" data-action="add-item" data-date="${ui.day}" data-type="other">+ Add expense</button></div>
-    <div class="scroll-x"><table class="tbl"><thead><tr><th>Date</th><th>Item</th><th class="num">Price</th><th>Per</th><th class="num">Total (NTD)</th><th>Paid by</th><th>Split</th><th>Status</th></tr></thead><tbody>`;
-  costItems.forEach(it => {
-    const c = it.cost, t = typeOf(it), sp = splitOf(it), payer = person(c.payer) || S.people[0];
-    h += `<tr class="click" data-action="edit-item" data-id="${it.id}">
-      <td>${fmtShort(it.date)}</td><td>${t.icon} ${esc(it.title)}</td>
-      <td class="num">${fmtMoney(c.amount, c.currency)}</td><td>${c.per==='person'?'person':'group'}</td>
-      <td class="num"><b>${fmtMoney(itemTotalNTD(it),'NTD')}</b></td>
-      <td>${payer?esc(payer.name):''}</td>
-      <td>${sp.length===S.people.length?'everyone':sp.map(id=>esc((person(id)||{}).name)).join(', ')}</td>
-      <td>${it.estimate?'<span class="badge est">estimate</span>':'<span class="badge ok">confirmed</span>'}</td></tr>`;
-  });
-  h += `</tbody></table></div></div></div>`;
-  el.innerHTML = h;
+    <p class="muted" style="margin-bottom:12px">1 NTD = <b>${nf.format(S.rates.vndPerNtd)} ₫</b> · ${n} travelers</p>
+    <div class="seg-bar">
+      <button class="seg ${sub==='summary'?'on':''}" data-action="fees-sub" data-sub="summary">📊 Overview</button>
+      <button class="seg ${sub==='split'?'on':''}" data-action="fees-sub" data-sub="split">⚖️ Split & Settle</button>
+      <button class="seg ${sub==='expenses'?'on':''}" data-action="fees-sub" data-sub="expenses">🧾 Expenses (${costItems.length})</button>
+    </div>`;
+  if(sub === 'summary'){
+    h += `<div class="tiles">
+        <div class="tile"><small>Trip total</small><b>${fmtMoney(tot,'NTD')}</b><span>${fmtMoney(tot*S.rates.vndPerNtd,'VND')}</span></div>
+        <div class="tile"><small>Per person (average)</small><b>${fmtMoney(tot/n,'NTD')}</b><span>${n} people</span></div>
+        <div class="tile"><small>Confirmed</small><b>${fmtMoney(tot-est,'NTD')}</b><span>${tot?Math.round((tot-est)/tot*100):0}% booked</span></div>
+        <div class="tile"><small>Still estimates</small><b>${fmtMoney(est,'NTD')}</b><span>update as you book</span></div>
+      </div>
+      <div class="cols">
+        <div class="card"><h3>By category</h3>`;
+    Object.entries(CATS).forEach(([k,c]) => {
+      const v = cats[k]; const pct = tot ? v/tot*100 : 0;
+      h += `<div class="bar-row"><span><span class="dot" style="background:${c.color}"></span>${c.label}</span><div class="bar"><i style="width:${pct}%;background:${c.color}"></i></div><span class="v">${fmtMoney(v,'NTD')}</span></div>`;
+    });
+    h += `</div><div class="card"><h3>By day</h3><div class="vbars">`;
+    days.forEach((d,i) => {
+      h += `<div class="vbar" data-action="open-day" data-date="${d}" title="${fmtDay(d)}: ${fmtMoney(dayT[i],'NTD')}"><em>${dayT[i] ? Math.round(dayT[i]/1000)+'k' : ''}</em><i style="height:${dayT[i]/maxDay*80}%"></i><small>${fmtShort(d)}</small></div>`;
+    });
+    h += `</div></div></div>`;
+  } else if(sub === 'split'){
+    h += `<div class="cols">
+        <div class="card"><h3>Who pays what</h3><div class="scroll-x"><table class="tbl"><thead><tr><th>Person</th><th class="num">Share</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead><tbody>`;
+    S.people.forEach(p => {
+      const v = b[p.id] || {share:0, paid:0}; const bal = v.paid - v.share;
+      h += `<tr><td><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}</td><td class="num">${fmtMoney(v.share,'NTD')}</td><td class="num">${fmtMoney(v.paid,'NTD')}</td><td class="num ${bal>0.5?'pos':bal<-0.5?'neg':''}">${bal>0?'+':''}${fmtMoney(bal,'NTD')}</td></tr>`;
+    });
+    h += `</tbody></table></div><p class="hint">Share = what each person's part costs. Paid = what they paid up front (set the payer on each item).</p></div>
+        <div class="card"><h3>Settle up</h3>`;
+    if(!st.length) h += `<p class="muted">Everyone is even 🎉</p>`;
+    st.forEach(s => {
+      const f = person(s.from), t = person(s.to);
+      h += `<div class="settle"><span class="dot" style="background:${esc(f.color)}"></span><b>${esc(f.name)}</b> pays <span class="dot" style="background:${esc(t.color)};margin-left:4px"></span><b>${esc(t.name)}</b><span style="margin-left:auto" class="num"><b>${fmtMoney(s.amt,'NTD')}</b><br><span class="muted">${fmtMoney(s.amt*S.rates.vndPerNtd,'VND')}</span></span></div>`;
+    });
+    h += `</div></div>`;
+  } else {
+    h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h3 style="margin:0">All expenses (${costItems.length})</h3><button class="btn sm primary" data-action="add-item" data-date="${ui.day}" data-type="other">+ Add expense</button></div>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Date</th><th>Item</th><th class="num">Price</th><th>Per</th><th class="num">Total (NTD)</th><th>Paid by</th><th>Split</th><th>Status</th></tr></thead><tbody>`;
+    costItems.forEach(it => {
+      const c = it.cost, t = typeOf(it), sp = splitOf(it), payer = person(c.payer) || S.people[0];
+      h += `<tr class="click" data-action="edit-item" data-id="${it.id}">
+        <td>${fmtShort(it.date)}</td><td>${t.icon} ${esc(it.title)}</td>
+        <td class="num">${fmtMoney(c.amount, c.currency)}</td><td>${c.per==='person'?'person':'group'}</td>
+        <td class="num"><b>${fmtMoney(itemTotalNTD(it),'NTD')}</b></td>
+        <td>${payer?esc(payer.name):''}</td>
+        <td>${sp.length===S.people.length?'everyone':sp.map(id=>esc((person(id)||{}).name)).join(', ')}</td>
+        <td>${it.estimate?'<span class="badge est">estimate</span>':'<span class="badge ok">confirmed</span>'}</td></tr>`;
+    });
+    h += `</tbody></table></div></div>`;
+  }
+  el.innerHTML = h + `</div>`;
 }
 
 /* ---------- checklist ---------- */
@@ -1564,15 +1888,23 @@ function renderSettings(el){
   const cfg = syncState.cfg || loadSyncCfg() || {};
   const isConnected = !!syncState.fb;
   const theme = getTheme();
-  let h = `<div class="page" style="max-width:900px"><h2>People & settings</h2><p class="muted">This device always saves locally. Turn on Cloud sync below so your phone and laptop stay in lockstep.</p>
-    <div class="card" id="syncCard"><h3>☁️ Cloud sync (phone ↔ laptop)</h3>
+  const sub = ui.settingsSub || 'sync';
+  let h = `<div class="page" style="max-width:900px"><h2>Settings & more</h2>
+    <div class="seg-bar">
+      <button class="seg ${sub==='sync'?'on':''}" data-action="settings-sub" data-sub="sync">☁️ Sync & Maps</button>
+      <button class="seg ${sub==='trip'?'on':''}" data-action="settings-sub" data-sub="trip">👥 Trip & People</button>
+      <button class="seg ${sub==='places'?'on':''}" data-action="settings-sub" data-sub="places">📍 Places</button>
+      <button class="seg ${sub==='data'?'on':''}" data-action="settings-sub" data-sub="data">🗄️ Data & Loop</button>
+    </div>`;
+  if(sub === 'sync'){
+    h += `<div class="card" id="syncCard"><h3>☁️ Cloud sync (phone ↔ laptop)</h3>
       <p class="hint" style="margin-top:-6px">Free Firebase project + a shared trip PIN. Both of you can edit live. Tickets sync via Firebase Storage and stay cached in IndexedDB for Hà Giang offline.</p>
       <details style="margin-bottom:10px"><summary class="hint" style="cursor:pointer;font-weight:700">▸ Quick 3-minute Firebase setup steps</summary>
         <ol class="hint" style="padding-left:18px;margin-top:6px">
           <li>Create a free project at <a href="https://console.firebase.google.com" target="_blank" rel="noopener">console.firebase.google.com</a></li>
           <li>Add a <b>Web app</b> and copy the <code>firebaseConfig</code> object below</li>
           <li>Enable <b>Firestore Database</b> and <b>Storage</b>, then paste the rules from <code>firebase/firestore.rules</code> and <code>firebase/storage.rules</code></li>
-          <li>Host this folder on GitHub Pages / Cloudflare Pages / Vercel, connect below, then click <b>Copy phone setup link</b> and open it on your S23 Ultra</li>
+          <li>Host on Firebase Hosting / GitHub Pages / Cloudflare Pages, connect below, then click <b>Copy phone setup link</b> and open it on your phone</li>
         </ol>
       </details>
       <div class="form-grid">
@@ -1585,55 +1917,60 @@ function renderSettings(el){
       </div>
       <p class="hint" id="syncStatusText">Status: <b>${esc(syncState.status)}</b>${syncState.error ? ' — '+esc(syncState.error) : ''}${isDirty() && syncState.cfg ? ' · <i>pending offline edits</i>' : ''}</p>
     </div>
-    <div class="card"><h3>🗺️ Offline maps & app install</h3>
-      <p class="hint" style="margin-top:-6px">Pre-download map tiles on Wi-Fi for Vietnam overview, Hà Nội, Sài Gòn, Buôn Ma Thuột, and the Hà Giang loop so the map works with zero signal.</p>
+    <div class="card"><h3>🗺️ Offline maps & app</h3>
+      <p class="hint" style="margin-top:-6px">Pre-download map tiles on Wi-Fi for Vietnam overview, Hà Nội, Sài Gòn, Buôn Ma Thuột, and the Hà Giang loop so Cute & Clean maps work with zero signal.</p>
       <div class="tile-prog"><i id="tileBar"></i></div>
       <p class="hint" id="tileStatus">Checking offline map cache…</p>
       <div class="add-row" style="flex-wrap:wrap">
         <button class="btn primary" data-action="cache-maps">⬇ Download maps for offline</button>
         <button class="btn" data-action="clear-maps">Clear map cache</button>
+        <button class="btn" data-action="tab" data-tab="calendar">📅 Open Calendar</button>
         ${deferredInstallPrompt ? '<button class="btn" data-action="install-pwa">📲 Install App</button>' : ''}
         <label class="f" style="margin-left:auto;min-width:140px">Appearance<select data-bind="theme"><option value="auto" ${theme==='auto'?'selected':''}>System auto</option><option value="light" ${theme==='light'?'selected':''}>Light</option><option value="dark" ${theme==='dark'?'selected':''}>Dark</option></select></label>
       </div>
-    </div>
-    <div class="card"><h3>👥 Travelers</h3>`;
-  S.people.forEach(p => {
-    h += `<div class="person"><input type="color" data-bind="person-color" data-id="${p.id}" value="${esc(p.color)}"><input class="inp" data-bind="person-name" data-id="${p.id}" value="${esc(p.name)}"><button class="btn sm danger" data-action="del-person" data-id="${p.id}">Remove</button></div>`;
-  });
-  h += `<button class="btn" data-action="add-person">+ Add person</button></div>
-    <div class="card"><h3>🧳 Trip</h3><div class="form-grid">
-      <label class="f">Trip name<input data-bind="trip-title" value="${esc(S.title)}"></label>
-      <label class="f">Subtitle<input data-bind="trip-subtitle" value="${esc(S.subtitle)}"></label>
-      <label class="f">Start date<input type="date" data-bind="start" value="${S.startDate}"></label>
-      <label class="f">End date<input type="date" data-bind="end" value="${S.endDate}"></label>
-    </div></div>
-    <div class="card"><h3>💱 Exchange rates</h3><div class="form-grid">
-      <label class="f">1 NTD = ? VND<input type="number" step="1" data-bind="vnd" value="${S.rates.vndPerNtd}"></label>
-      <label class="f">1 USD = ? NTD<input type="number" step="0.1" data-bind="usd" value="${S.rates.ntdPerUsd}"></label>
-    </div><p class="hint">Check the current rate before you go and update it here — all totals update.</p></div>
-    <div class="card"><h3>📍 Places</h3><p class="hint" style="margin-top:-6px">Tip: on the map, click anywhere → “Save as a place”. Short name is used in the route strip.</p>
-    <div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Short</th><th>Lat</th><th>Lng</th><th></th></tr></thead><tbody>`;
-  Object.entries(S.places).sort((a,b) => a[1].name.localeCompare(b[1].name)).forEach(([id,p]) => {
-    h += `<tr><td><input class="inp" data-bind="place-name" data-id="${id}" value="${esc(p.name)}"></td>
-      <td><input class="inp" style="width:110px" data-bind="place-short" data-id="${id}" value="${esc(p.short||'')}"></td>
-      <td><input class="inp" style="width:100px" type="number" step="0.0001" data-bind="place-lat" data-id="${id}" value="${p.lat}"></td>
-      <td><input class="inp" style="width:100px" type="number" step="0.0001" data-bind="place-lng" data-id="${id}" value="${p.lng}"></td>
-      <td><button class="btn sm ghost danger" data-action="del-place" data-id="${id}">✕</button></td></tr>`;
-  });
-  h += `</tbody></table></div><div class="add-row"><button class="btn" data-action="add-place">+ Add place</button></div></div>
-    <div class="card"><h3>🏍️ Hà Giang 5-day loop</h3>
-      <p class="hint" style="margin-top:-6px">Self-drive, 5 days / 4 nights, ~440 km. Applying replaces every item on the 5 loop days (a backup is kept for undo).</p>
-      <div class="add-row" style="align-items:end">
-        <label class="f" style="max-width:200px">First loop day<input type="date" id="loopStart" value="${(S.flags && /^\d{4}-/.test(S.flags.hgLoop||'')) ? S.flags.hgLoop : '2026-12-22'}"></label>
-        <button class="btn primary" data-action="apply-loop">Apply loop</button>
-        ${hasUndo() ? '<button class="btn" data-action="undo-loop">↶ Undo loop</button>' : ''}
+    </div>`;
+  } else if(sub === 'trip'){
+    h += `<div class="card"><h3>👥 Travelers</h3>`;
+    S.people.forEach(p => {
+      h += `<div class="person"><input type="color" data-bind="person-color" data-id="${p.id}" value="${esc(p.color)}"><input class="inp" data-bind="person-name" data-id="${p.id}" value="${esc(p.name)}"><button class="btn sm danger" data-action="del-person" data-id="${p.id}">Remove</button></div>`;
+    });
+    h += `<button class="btn" data-action="add-person">+ Add person</button></div>
+      <div class="card"><h3>🧳 Trip</h3><div class="form-grid">
+        <label class="f">Trip name<input data-bind="trip-title" value="${esc(S.title)}"></label>
+        <label class="f">Subtitle<input data-bind="trip-subtitle" value="${esc(S.subtitle)}"></label>
+        <label class="f">Start date<input type="date" data-bind="start" value="${S.startDate}"></label>
+        <label class="f">End date<input type="date" data-bind="end" value="${S.endDate}"></label>
       </div></div>
-    <div class="card"><h3>🗄️ Data</h3><div class="add-row">
-      <button class="btn" data-action="export-json">💾 Backup (.json)</button>
-      <button class="btn" data-action="import-json">📂 Restore backup</button>
-      <button class="btn danger" data-action="reset">↺ Reset to the sample plan</button>
-    </div></div></div>`;
-  el.innerHTML = h;
+      <div class="card"><h3>💱 Exchange rates</h3><div class="form-grid">
+        <label class="f">1 NTD = ? VND<input type="number" step="1" data-bind="vnd" value="${S.rates.vndPerNtd}"></label>
+        <label class="f">1 USD = ? NTD<input type="number" step="0.1" data-bind="usd" value="${S.rates.ntdPerUsd}"></label>
+      </div><p class="hint">Check the current rate before you go and update it here — all totals update.</p></div>`;
+  } else if(sub === 'places'){
+    h += `<div class="card"><h3>📍 Places</h3><p class="hint" style="margin-top:-6px">Tip: on the Map tab, tap anywhere → “Save as a place”. Short name is used in the route strip.</p>
+      <div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Short</th><th>Lat</th><th>Lng</th><th></th></tr></thead><tbody>`;
+    Object.entries(S.places).sort((a,b) => a[1].name.localeCompare(b[1].name)).forEach(([id,p]) => {
+      h += `<tr><td><input class="inp" data-bind="place-name" data-id="${id}" value="${esc(p.name)}"></td>
+        <td><input class="inp" style="width:110px" data-bind="place-short" data-id="${id}" value="${esc(p.short||'')}"></td>
+        <td><input class="inp" style="width:100px" type="number" step="0.0001" data-bind="place-lat" data-id="${id}" value="${p.lat}"></td>
+        <td><input class="inp" style="width:100px" type="number" step="0.0001" data-bind="place-lng" data-id="${id}" value="${p.lng}"></td>
+        <td><button class="btn sm ghost danger" data-action="del-place" data-id="${id}">✕</button></td></tr>`;
+    });
+    h += `</tbody></table></div><div class="add-row"><button class="btn" data-action="add-place">+ Add place</button></div></div>`;
+  } else {
+    h += `<div class="card"><h3>🏍️ Hà Giang 5-day loop</h3>
+        <p class="hint" style="margin-top:-6px">Self-drive, 5 days / 4 nights, ~440 km. Applying replaces every item on the 5 loop days (a backup is kept for undo).</p>
+        <div class="add-row" style="align-items:end;flex-wrap:wrap">
+          <label class="f" style="max-width:200px">First loop day<input type="date" id="loopStart" value="${(S.flags && /^\d{4}-/.test(S.flags.hgLoop||'')) ? S.flags.hgLoop : '2026-12-22'}"></label>
+          <button class="btn primary" data-action="apply-loop">Apply loop</button>
+          ${hasUndo() ? '<button class="btn" data-action="undo-loop">↶ Undo loop</button>' : ''}
+        </div></div>
+      <div class="card"><h3>🗄️ Backup & restore</h3><div class="add-row" style="flex-wrap:wrap">
+        <button class="btn" data-action="export-json">💾 Backup (.json)</button>
+        <button class="btn" data-action="import-json">📂 Restore backup</button>
+        <button class="btn danger" data-action="reset">↺ Reset to sample plan</button>
+      </div></div>`;
+  }
+  el.innerHTML = h + `</div>`;
 }
 
 /* =========================================================
@@ -1952,10 +2289,35 @@ document.addEventListener('click', e => {
   const act = a.dataset.action, id = a.dataset.id;
   if(act.startsWith('export') || act === 'import-json') $('#exportMenu').removeAttribute('open');
   switch(act){
-    case 'tab': ui.tab = a.dataset.tab; renderAll(); if(ui.tab==='plan' && map) setTimeout(() => map.invalidateSize(), 60); break;
-    case 'select-day': ui.day = a.dataset.date; renderAll(); break;
-    case 'go-day': if(a.dataset.date){ ui.day = a.dataset.date; renderAll(); } break;
-    case 'open-day': ui.day = a.dataset.date; ui.tab = 'plan'; lastFitDay = null; renderAll(); if(map) setTimeout(() => { map.invalidateSize(); lastFitDay = null; renderMap(); }, 80); break;
+    case 'tab':
+      ui.tab = a.dataset.tab;
+      if(ui.tab === 'map') lastFitDay = null;
+      renderAll();
+      if((ui.tab==='plan' || ui.tab==='map') && map) setTimeout(() => { map.invalidateSize(); renderMap(); }, 80);
+      break;
+    case 'toggle-map-view':
+      ui.tab = ui.tab === 'map' ? 'plan' : 'map';
+      if(ui.tab === 'map'){ ui.mapFilter = 'day'; lastFitDay = null; }
+      renderAll();
+      if(map) setTimeout(() => { map.invalidateSize(); renderMap(); }, 80);
+      break;
+    case 'toggle-trip-summary': ui.tripOpen = !ui.tripOpen; renderAll(); break;
+    case 'fees-sub': ui.feesSub = a.dataset.sub; renderAll(); break;
+    case 'settings-sub': ui.settingsSub = a.dataset.sub; renderAll(); break;
+    case 'map-style': setMapStyle(a.dataset.style); break;
+    case 'map-day':
+      if(a.dataset.date === 'all'){ ui.mapFilter = 'all'; }
+      else { ui.mapFilter = 'day'; ui.day = a.dataset.date; }
+      closeMapSheet();
+      lastFitDay = null;
+      renderMap();
+      break;
+    case 'map-locate': locateMe(); break;
+    case 'map-fit': ui.mapFilter = 'all'; closeMapSheet(); renderMapDaysBar(); lastFitDay = 'ALL'; fitAll(); break;
+    case 'close-map-sheet': closeMapSheet(); break;
+    case 'select-day': ui.day = a.dataset.date; ui.mapFilter = 'day'; renderAll(); break;
+    case 'go-day': if(a.dataset.date){ ui.day = a.dataset.date; ui.mapFilter = 'day'; renderAll(); } break;
+    case 'open-day': ui.day = a.dataset.date; ui.tab = 'plan'; ui.mapFilter = 'day'; closeMapSheet(); lastFitDay = null; renderAll(); if(map) setTimeout(() => { map.invalidateSize(); lastFitDay = null; renderMap(); }, 80); break;
     case 'edit-item': openEditor(id); break;
     case 'add-item': openEditor(null, {date:a.dataset.date, type:a.dataset.type}); break;
     case 'close-editor': discardEmptyDraft(); $('#editor').close(); renderAll(); break;
@@ -1965,7 +2327,7 @@ document.addEventListener('click', e => {
     case 'fab-add': openEditor(null, {date:ui.day, type:'activity'}); break;
     case 'view-tickets': openVault(id); break;
     case 'all-tickets': openAllTicketsVault(); break;
-    case 'open-sync': ui.tab = 'settings'; renderAll(); setTimeout(() => $('#syncCard')?.scrollIntoView({behavior:'smooth'}), 50); break;
+    case 'open-sync': ui.tab = 'settings'; ui.settingsSub = 'sync'; renderAll(); setTimeout(() => $('#syncCard')?.scrollIntoView({behavior:'smooth'}), 50); break;
     case 'install-pwa': {
       if(deferredInstallPrompt){
         deferredInstallPrompt.prompt();
@@ -1983,6 +2345,7 @@ document.addEventListener('click', e => {
       break; }
     case 'del-ticket': removeTicket(a.dataset.item, a.dataset.file); break;
     case 'close-vault': cleanupVaultUrls(); openVaultItemId = null; $('#vault').close(); break;
+    case 'edit-from-vault': cleanupVaultUrls(); openVaultItemId = null; $('#vault').close(); openEditor(id); break;
     case 'sync-connect': {
       (async () => {
         try{
@@ -2005,9 +2368,18 @@ document.addEventListener('click', e => {
       const cp = JSON.parse(JSON.stringify(src)); cp.id = uid(); cp.title += ' (copy)'; S.items.push(cp); save();
       $('#editor').close(); renderAll(); openEditor(cp.id); break; }
     case 'focus-item': {
-      const it = S.items.find(i => i.id === id); if(!it || !map) break;
-      const pts = itemPoints(it);
-      if(pts.length > 1) map.flyToBounds(pts, {padding:[60,60], maxZoom:12, duration:.8}); else if(pts.length) map.flyTo(pts[0], 13, {duration:.8});
+      const it = S.items.find(i => i.id === id); if(!it) break;
+      const isMobile = window.innerWidth <= 760;
+      if(isMobile){ ui.tab = 'map'; ui.mapFilter = 'day'; renderAll(); }
+      const p = destPlace(it);
+      setTimeout(() => {
+        if(!map) return;
+        map.invalidateSize();
+        const pts = itemPoints(it);
+        if(pts.length > 1) map.flyToBounds(pts, {padding:[60,60], maxZoom:12, duration:.8});
+        else if(pts.length) map.flyTo(pts[0], 13, {duration:.8});
+        if(p){ const pid = Object.keys(S.places).find(k => S.places[k] === p); if(pid) openMapSheet(pid); }
+      }, isMobile ? 90 : 0);
       break; }
     case 'add-person': { const n = S.people.length; S.people.push({id:'p'+uid(), name:'Traveler '+(n+1), color:PALETTE[n % PALETTE.length]}); save(); renderAll(); break; }
     case 'del-person':
@@ -2168,7 +2540,7 @@ function handleStartupHash(){
   }
   if(h.startsWith('tab=')){
     const t = h.slice(4);
-    if(['plan','calendar','fees','checklist','settings'].includes(t)) ui.tab = t;
+    if(['plan','map','calendar','fees','checklist','settings'].includes(t)) ui.tab = t;
   }
   if(h === 'tickets=all'){
     setTimeout(() => openAllTicketsVault(), 120);
