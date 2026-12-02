@@ -1,0 +1,56 @@
+{
+  "id": "./",
+  "name": "Vietnam Trip Planner",
+  "short_name": "VN Trip",
+  "description": "Offline-first itinerary, ticket vault, maps, and budget for the Vietnam trip.",
+  "start_url": "./vietnam-trip-planner.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Plan & Map",
+      "short_name": "Plan",
+      "url": "./vietnam-trip-planner.html#tab=plan"
+    },
+    {
+      "name": "Ticket Vault",
+      "short_name": "Tickets",
+      "url": "./vietnam-trip-planner.html#tickets=all"
+    },
+    {
+      "name": "Fees & Budget",
+      "short_name": "Fees",
+      "url": "./vietnam-trip-planner.html#tab=fees"
+    }
+  ]
+}
