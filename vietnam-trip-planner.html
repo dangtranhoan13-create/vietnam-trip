@@ -90,8 +90,24 @@ a.btn.primary{color:var(--accent-ink)}
 .view.on{display:block}
 
 /* ---------- plan view ---------- */
-#view-plan.on{display:grid;grid-template-columns:300px 390px 1fr;height:calc(100vh - var(--topbar-h))}
-#planMapSlot{position:relative;height:100%;min-height:360px}
+#view-plan.on{display:flex;align-items:stretch;height:calc(100vh - var(--topbar-h));position:relative;overflow:hidden}
+#view-plan .sidebar{flex:0 0 var(--sidebar-w,290px);width:var(--sidebar-w,290px);min-width:210px;max-width:520px;height:100%;border-right:0}
+#view-plan .detail{flex:1 1 300px;min-width:260px;height:100%;border-right:0}
+#planMapSlot{flex:0 0 var(--map-w,360px);width:var(--map-w,360px);min-width:260px;max-width:75vw;position:relative;height:100%;min-height:360px;border-left:1px solid var(--line);background:var(--panel);box-shadow:-6px 0 24px rgba(0,0,0,.14);animation:mapPopIn .18s ease-out}
+@keyframes mapPopIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:translateX(0)}}
+#view-plan.map-collapsed #planMapSlot,#view-plan.map-collapsed #resizerRight{display:none}
+.panel-resizer{flex:0 0 7px;width:7px;cursor:col-resize;position:relative;background:transparent;z-index:40;touch-action:none;user-select:none;display:flex;align-items:center;justify-content:center}
+.panel-resizer::before{content:"";position:absolute;top:0;bottom:0;left:3px;width:1px;background:var(--line);transition:background .15s,width .15s,left .15s}
+.panel-resizer::after{content:"";width:3px;height:36px;border-radius:999px;background:var(--line);position:relative;z-index:1;transition:background .15s,height .15s}
+.panel-resizer:hover::before,.panel-resizer.dragging::before{background:var(--accent);width:2px;left:2.5px}
+.panel-resizer:hover::after,.panel-resizer.dragging::after{background:var(--accent);height:52px}
+body.resizing,body.resizing *{cursor:col-resize!important;user-select:none!important}
+.plan-map-edge-btn{display:none;position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:850;border:1px solid var(--line);border-right:0;background:var(--panel-glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--ink);padding:12px 9px 12px 11px;border-radius:14px 0 0 14px;box-shadow:-4px 6px 22px rgba(0,0,0,.22);cursor:pointer;flex-direction:column;align-items:center;gap:4px;font-weight:800;font-size:11px;transition:transform .15s,border-color .15s,background .15s}
+.plan-map-edge-btn:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);transform:translateY(-50%) translateX(-2px)}
+.plan-map-edge-btn .edge-ico{font-size:20px;line-height:1}
+#view-plan.on.map-collapsed .plan-map-edge-btn{display:flex}
+.plan-map-close{position:absolute;left:-14px;top:50%;transform:translateY(-50%);z-index:700;width:28px;height:44px;border-radius:10px 0 0 10px;border:1px solid var(--line);border-right:0;background:var(--panel);color:var(--muted);box-shadow:-3px 2px 12px rgba(0,0,0,.18);cursor:pointer;display:grid;place-items:center;font-size:13px;font-weight:800;transition:color .15s,border-color .15s,background .15s}
+.plan-map-close:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 #view-map.on{display:flex;flex-direction:column;height:calc(100vh - var(--topbar-h));position:relative}
 .map-stage{position:relative;flex:1;min-height:0;width:100%;height:100%}
 #map{height:100%;width:100%;min-height:320px;background:#e6f4f1}
@@ -136,18 +152,20 @@ a.btn.primary{color:var(--accent-ink)}
 .map-sheet-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--panel-2);font-size:12.5px}
 .map-sheet-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 
-/* cute leaflet pins & hover tooltips */
+/* clean Google Maps–style teardrop pins & hover tooltips */
 .pin-wrap{background:none;border:0}
-.cute-pin{display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 6px;border-radius:999px;background:#fff;color:#1c2626;border:2.5px solid #0f766e;box-shadow:0 4px 12px rgba(15,40,40,.24);font-weight:800;font-size:11px;white-space:nowrap;transform:translate(-50%,-50%);transition:transform .15s}
-.cute-pin:hover{transform:translate(-50%,-58%) scale(1.08)}
-.cute-pin .pe{font-size:15px;line-height:1}
-.cute-pin .pd{background:#e3f1ee;color:#0f766e;padding:1px 5px;border-radius:999px;font-size:10px;font-weight:800}
-.cute-pin.dim{opacity:.78;border-color:#94a3b8;padding:3px 6px;transform:translate(-50%,-50%) scale(.9)}
-.cute-pin.dim .pd{background:#f1f5f9;color:#475569}
-.cute-pin.on{border-color:#f97316;background:linear-gradient(135deg,#fff7ed,#ffffff);box-shadow:0 0 0 5px rgba(249,115,22,.22),0 6px 16px rgba(249,115,22,.32);transform:translate(-50%,-50%) scale(1.08)}
-.cute-pin.on .pd{background:#f97316;color:#fff}
-.me-dot{width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,235,.28)}
-.mode{width:28px;height:28px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.28);border:2px solid #fff}
+.gpin{position:relative;display:inline-flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);transition:transform .14s ease;cursor:pointer}
+.gpin:hover{transform:translate(-50%,-108%) scale(1.1);z-index:2000}
+.gpin-drop{width:28px;height:36px;display:block;filter:drop-shadow(0 3px 6px rgba(0,0,0,.32))}
+.gpin.dim .gpin-drop{width:22px;height:28px;opacity:.82}
+.gpin.on .gpin-drop{width:32px;height:41px;filter:drop-shadow(0 4px 10px rgba(234,67,53,.42))}
+.gpin-num{position:absolute;top:5px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:800;color:#14201f;line-height:1;pointer-events:none}
+.gpin.dim .gpin-num{top:4px;font-size:9px}
+.gpin.on .gpin-num{top:6px;font-size:11px;color:#b91c1c}
+.gpin-lbl{margin-top:1px;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.94);color:#14201f;font-size:10.5px;font-weight:800;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.22);border:1px solid rgba(0,0,0,.08)}
+.gpin.on .gpin-lbl{background:#14201f;color:#fff;border-color:#14201f}
+.me-dot{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.28)}
+.mode{width:24px;height:24px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,.25);border:2px solid #fff}
 .leaflet-tooltip.tip{font:600 12px "Be Vietnam Pro",sans-serif;border-radius:12px;padding:8px 10px;border:1px solid #e5dfd2;box-shadow:0 8px 24px rgba(0,0,0,.16);background:#fff;color:#1c2626;max-width:260px;white-space:normal}
 .tip-head{display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;margin-bottom:3px}
 .tip-days{font-size:10.5px;color:#0f766e;font-weight:700;margin-bottom:4px}
@@ -365,11 +383,18 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 
+.sync-pill{border:1px solid var(--line);background:var(--panel-2);border-radius:999px;padding:4px 9px;font-size:11px;font-weight:700;white-space:nowrap;color:var(--muted);cursor:pointer}
+.sync-pill.live{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.sync-pill.err{color:var(--danger);border-color:var(--danger)}
+.sync-pill.queued{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+.bottom-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:1200;background:var(--panel-glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:4px 8px calc(4px + env(safe-area-inset-bottom));justify-content:space-around;gap:6px}
+.bottom-nav .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;font-weight:700;padding:5px 4px;border-radius:10px;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.bottom-nav .tab.on{background:var(--accent-soft);color:var(--accent)}
+.fab{display:none;position:fixed;right:16px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:1100;width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);font-size:26px;font-weight:700;box-shadow:0 8px 24px rgba(15,118,110,.35);place-items:center;cursor:pointer}
+.fab[hidden]{display:none!important}
+
 /* responsive */
 @media (max-width:1180px){
-  #view-plan.on{grid-template-columns:280px 1fr;grid-template-rows:auto 440px;height:auto}
-  .sidebar,.detail{max-height:calc(100vh - var(--topbar-h))}
-  #planMapSlot{grid-column:1/-1;border-top:1px solid var(--line);height:440px}
   .cal10{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:960px){
@@ -378,12 +403,11 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 }
 @media (max-width:760px){
   :root{--topbar-h:88px}
-  #view-plan.on{display:block;height:auto}
-  .sidebar{display:none}
-  #planMapSlot{display:none}
+  #view-plan.on{display:block;height:auto;overflow:visible}
+  #view-plan .sidebar,.panel-resizer,#planMapSlot,.plan-map-edge-btn,.plan-map-close{display:none!important}
   .m-plan-top{display:block}
   .m-quick-bar{display:flex}
-  .detail{max-height:none;border-right:0;border-bottom:0;padding:10px 12px 86px;background:transparent}
+  #view-plan .detail{max-height:none;height:auto;width:auto;min-width:0;border-right:0;border-bottom:0;padding:10px 12px 86px;background:transparent}
   #view-map.on{height:calc(100dvh - var(--topbar-h) - 56px - env(safe-area-inset-bottom))}
   .map-sheet{bottom:10px}
   .cols{grid-template-columns:1fr}
@@ -403,22 +427,13 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
   .primary-tabs .tab{padding:6px 2px;font-size:11.5px;gap:3px;border-radius:8px}
   .primary-tabs .tab b{font-weight:700}
   .bottom-nav{display:flex}
-  body{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+  body{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
   .fab{display:grid}
   .item{grid-template-columns:46px 34px 1fr;padding:11px}
   .item-actions{grid-column:1/-1;justify-content:flex-start;padding-top:8px;border-top:1px dashed var(--line);margin-top:4px}
-  .page{padding:12px 12px 82px}
+  .page{padding:12px 12px 86px}
   .map-styles button{padding:5px 7px;font-size:11px}
 }
-.sync-pill{border:1px solid var(--line);background:var(--panel-2);border-radius:999px;padding:4px 9px;font-size:11px;font-weight:700;white-space:nowrap;color:var(--muted);cursor:pointer}
-.sync-pill.live{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
-.sync-pill.err{color:var(--danger);border-color:var(--danger)}
-.sync-pill.queued{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
-.bottom-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:1200;background:var(--panel-glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:4px 8px calc(4px + env(safe-area-inset-bottom));justify-content:space-around;gap:6px}
-.bottom-nav .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;font-weight:700;padding:5px 4px;border-radius:10px;border:0;background:transparent;color:var(--muted);cursor:pointer}
-.bottom-nav .tab.on{background:var(--accent-soft);color:var(--accent)}
-.fab{display:none;position:fixed;right:16px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:1100;width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);font-size:26px;font-weight:700;box-shadow:0 8px 24px rgba(15,118,110,.35);place-items:center;cursor:pointer}
-.fab[hidden]{display:none!important}
 .item-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .item-actions a.btn{text-decoration:none}
 .att-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
@@ -490,15 +505,18 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
   <section class="view" id="view-plan">
     <div class="m-plan-top" id="mPlanTop"></div>
     <aside class="sidebar" id="sidebar"></aside>
+    <div class="panel-resizer" id="resizerLeft" data-resize="sidebar" title="Drag to resize sidebar · Double-click to reset"></div>
     <section class="detail" id="detail"></section>
+    <div class="panel-resizer" id="resizerRight" data-resize="map" title="Drag to resize map · Double-click to reset"></div>
     <div id="planMapSlot">
+      <button type="button" class="plan-map-close" id="planMapCloseBtn" data-action="toggle-plan-map" title="Collapse map panel">▸</button>
       <div class="map-stage" id="mapStage">
         <div class="map-top-bar">
           <div class="map-days" id="mapDays"></div>
           <div class="map-controls-row">
             <div class="map-styles" id="mapStyles">
-              <button data-action="map-style" data-style="cute">🎨 Cute</button>
               <button data-action="map-style" data-style="clean">🗺️ Clean</button>
+              <button data-action="map-style" data-style="cute">🎨 Cute</button>
               <button data-action="map-style" data-style="terrain">🏔️ Terrain</button>
               <button data-action="map-style" data-style="sat">🛰️ Sat</button>
             </div>
@@ -508,10 +526,17 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
             </div>
           </div>
         </div>
-        <div id="map" class="map-cute"></div>
+        <div id="map"></div>
         <div class="map-sheet" id="mapSheet" hidden></div>
       </div>
     </div>
+    <button type="button" class="plan-map-edge-btn" id="planMapEdgeBtn" data-action="toggle-plan-map" title="Open Map panel">
+      <svg width="24" height="30" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+        <path d="M14 1C6.82 1 1 6.82 1 14c0 9.75 13 21 13 21s13-11.25 13-21C27 6.82 21.18 1 14 1Z" fill="#ea4335" stroke="#fff" stroke-width="2"/>
+        <circle cx="14" cy="13.5" r="5" fill="#fff"/>
+      </svg>
+      <span class="edge-lbl">Map</span>
+    </button>
   </section>
   <section class="view" id="view-tickets"></section>
   <section class="view" id="view-map"></section>
@@ -525,7 +550,7 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
 <dialog id="vault"><div class="dlg vault" id="vaultBody"></div></dialog>
 <nav class="bottom-nav" id="bottomNav" aria-label="More sections">
   <button class="tab" data-action="tab" data-tab="fees">💰<span>Fees</span></button>
-  <button class="tab" data-action="tab" data-tab="checklist">✅<span>Checklist</span></button>
+  <button class="tab" data-action="tab" data-tab="checklist">✅<span>List</span></button>
   <button class="tab" data-action="tab" data-tab="settings">⚙️<span>Settings</span></button>
 </nav>
 <button class="fab" id="fabAdd" data-action="fab-add" title="Add item" hidden>+</button>
@@ -537,7 +562,7 @@ dialog::backdrop{background:rgba(10,20,20,.45)}
    Model
    ========================================================= */
 const STORE_KEY = 'vn-trip-planner-2026-v1';
-const APP_BUILD = 'v8';
+const APP_BUILD = 'v9';
 const TYPES = {
   flight:   {icon:'✈️', label:'Flight',    cat:'transport', move:true, color:'#2563eb', dash:'8 8'},
   bus:      {icon:'🚌', label:'Bus',       cat:'transport', move:true, color:'#0891b2'},
@@ -791,9 +816,95 @@ normalizeState(S);
 const ui = {
   tab:'plan', day:S.startDate, attachItemId:null,
   tripOpen:false, feesSub:'summary', settingsSub:'sync', calMode:'grid',
-  mapStyle:(() => { try{ return localStorage.getItem(STORE_KEY + '-mapstyle') || 'cute'; }catch(e){ return 'cute'; } })(),
+  mapStyle:(() => { try{ return localStorage.getItem(STORE_KEY + '-mapstyle-v2') || 'clean'; }catch(e){ return 'clean'; } })(),
   mapFilter:'day', mapPlaceId:null,
 };
+
+/* Desktop panel sizes & right-edge map drawer state (saved to localStorage) */
+const LAYOUT_KEY = STORE_KEY + '-layout';
+const LAYOUT_DEF = { sidebarW: 290, mapW: 360, mapOpen: false };
+const layout = (() => {
+  try{
+    const raw = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null');
+    if(raw && typeof raw === 'object'){
+      return {
+        sidebarW: Number.isFinite(+raw.sidebarW) ? Math.max(210, Math.min(520, +raw.sidebarW)) : LAYOUT_DEF.sidebarW,
+        mapW: Number.isFinite(+raw.mapW) ? Math.max(260, Math.min(800, +raw.mapW)) : LAYOUT_DEF.mapW,
+        mapOpen: typeof raw.mapOpen === 'boolean' ? raw.mapOpen : LAYOUT_DEF.mapOpen,
+      };
+    }
+  }catch(e){}
+  return Object.assign({}, LAYOUT_DEF);
+})();
+function saveLayout(){
+  try{ localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); }catch(e){}
+}
+function applyPanelLayout(){
+  const root = document.documentElement;
+  root.style.setProperty('--sidebar-w', layout.sidebarW + 'px');
+  root.style.setProperty('--map-w', layout.mapW + 'px');
+  const vp = $('#view-plan');
+  if(vp) vp.classList.toggle('map-collapsed', !layout.mapOpen);
+}
+function setPlanMapOpen(open){
+  layout.mapOpen = !!open;
+  saveLayout();
+  applyPanelLayout();
+  if(layout.mapOpen && ui.tab === 'plan'){
+    lastFitDay = null;
+    setTimeout(() => {
+      if(map){ map.invalidateSize(); renderMap(); }
+    }, 60);
+  }
+}
+function initPanelResizers(){
+  document.querySelectorAll('.panel-resizer').forEach(handle => {
+    const kind = handle.dataset.resize;
+    handle.addEventListener('dblclick', () => {
+      if(kind === 'sidebar') layout.sidebarW = LAYOUT_DEF.sidebarW;
+      else layout.mapW = LAYOUT_DEF.mapW;
+      applyPanelLayout();
+      saveLayout();
+      if(map && isMapVisible()) map.invalidateSize();
+      toast('Panel size reset ✔', 1800);
+    });
+    handle.addEventListener('pointerdown', ev => {
+      if(window.innerWidth <= 760) return;
+      ev.preventDefault();
+      handle.setPointerCapture(ev.pointerId);
+      handle.classList.add('dragging');
+      document.body.classList.add('resizing');
+      const startSidebar = layout.sidebarW, startMap = layout.mapW;
+      const onMove = e => {
+        const vw = window.innerWidth;
+        if(kind === 'sidebar'){
+          const maxW = Math.min(520, vw - (layout.mapOpen ? layout.mapW + 280 : 320));
+          layout.sidebarW = Math.round(Math.max(210, Math.min(Math.max(220, maxW), e.clientX)));
+        } else {
+          const maxW = Math.min(Math.round(vw * 0.65), vw - layout.sidebarW - 260);
+          layout.mapW = Math.round(Math.max(260, Math.min(Math.max(280, maxW), vw - e.clientX)));
+        }
+        applyPanelLayout();
+        if(kind === 'map' && map && isMapVisible()) map.invalidateSize();
+      };
+      const onUp = () => {
+        handle.classList.remove('dragging');
+        document.body.classList.remove('resizing');
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onUp);
+        handle.removeEventListener('pointercancel', onUp);
+        if(layout.sidebarW !== startSidebar || layout.mapW !== startMap){
+          saveLayout();
+          if(map && isMapVisible()) map.invalidateSize();
+          toast('Panel layout saved ✔', 1800);
+        }
+      };
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onUp);
+      handle.addEventListener('pointercancel', onUp);
+    });
+  });
+}
 
 /* =========================================================
    IndexedDB tickets + PWA + Firebase PIN sync
@@ -1742,9 +1853,9 @@ function mountMapStage(){
   if(map) setTimeout(() => map.invalidateSize(), 60);
 }
 function setMapStyle(style){
-  const st = MAP_TILE_STYLES[style] ? style : 'cute';
+  const st = MAP_TILE_STYLES[style] ? style : 'clean';
   ui.mapStyle = st;
-  try{ localStorage.setItem(STORE_KEY + '-mapstyle', st); }catch(e){}
+  try{ localStorage.setItem(STORE_KEY + '-mapstyle-v2', st); }catch(e){}
   const el = $('#map');
   if(el) el.classList.toggle('map-cute', !!MAP_TILE_STYLES[st].cute);
   document.querySelectorAll('#mapStyles button').forEach(b => b.classList.toggle('on', b.dataset.style === st));
@@ -1914,20 +2025,28 @@ function renderMap(){
     }).addTo(mapLayer);
   });
 
-  // cute emoji pins
+  // Google Maps–style simple teardrop pins
   const used = new Set();
   S.items.forEach(it => [it.place, it.from, it.to, ...(it.via||[])].forEach(x => x && used.add(x)));
   used.forEach(id => {
     const p = place(id); if(!validCoords(p)) return;
     const nums = dayDates(id); const on = activePlaces.has(id);
-    const lbl = nums.length > 3 ? `${nums[0]}–${nums[nums.length-1]}` : nums.join('·');
-    const emo = placeEmoji(id, p);
+    const lbl = nums.length > 2 ? `${nums[0]}–${nums[nums.length-1]}` : nums.join('·');
     const cls = (!showAll && on) ? 'on' : (on || p.major ? '' : 'dim');
+    const fill = (!showAll && on) ? '#ea4335' : (on || p.major ? '#0f766e' : '#64748b');
+    const showLbl = p.major || (!showAll && on);
     const marker = L.marker([+p.lat, +p.lng], {
       zIndexOffset: (!showAll && on) ? 1200 : (p.major ? 600 : 100),
       icon:L.divIcon({
         className:'pin-wrap',
-        html:`<div class="cute-pin ${cls}"><span class="pe">${emo}</span>${p.major || (!showAll && on) ? `<span>${esc(p.short || p.name)}</span>` : ''}<span class="pd">${lbl || '•'}</span></div>`,
+        html:`<div class="gpin ${cls}">
+          <svg class="gpin-drop" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+            <path d="M14 1C6.82 1 1 6.82 1 14c0 9.75 13 21 13 21s13-11.25 13-21C27 6.82 21.18 1 14 1Z" fill="${fill}" stroke="#fff" stroke-width="2"/>
+            <circle cx="14" cy="13.5" r="7" fill="#fff"/>
+          </svg>
+          <span class="gpin-num">${lbl || '•'}</span>
+          ${showLbl ? `<span class="gpin-lbl">${esc(p.short || p.name)}</span>` : ''}
+        </div>`,
         iconSize:[0,0], iconAnchor:[0,0]
       })
     });
@@ -2540,6 +2659,9 @@ document.addEventListener('click', e => {
       renderAll();
       if(map) setTimeout(() => { map.invalidateSize(); renderMap(); }, 80);
       break;
+    case 'toggle-plan-map':
+      setPlanMapOpen(!layout.mapOpen);
+      break;
     case 'toggle-trip-summary': ui.tripOpen = !ui.tripOpen; renderAll(); break;
     case 'cal-mode': ui.calMode = a.dataset.mode || 'grid'; renderAll(); break;
     case 'fees-sub': ui.feesSub = a.dataset.sub; renderAll(); break;
@@ -2623,6 +2745,7 @@ document.addEventListener('click', e => {
       const it = S.items.find(i => i.id === id); if(!it) break;
       const isMobile = window.innerWidth <= 760;
       if(isMobile){ ui.tab = 'map'; ui.mapFilter = 'day'; renderAll(); }
+      else if(ui.tab === 'plan' && !layout.mapOpen){ setPlanMapOpen(true); }
       const p = destPlace(it);
       setTimeout(() => {
         if(!isMapVisible()) return;
@@ -2633,7 +2756,7 @@ document.addEventListener('click', e => {
           else if(pts.length) map.flyTo(pts[0], 13, {duration:.8});
         }catch(e){}
         if(p){ const pid = Object.keys(S.places).find(k => S.places[k] === p); if(pid) openMapSheet(pid); }
-      }, isMobile ? 90 : 0);
+      }, isMobile ? 90 : 80);
       break; }
     case 'add-person': { const n = S.people.length; S.people.push({id:'p'+uid(), name:'Traveler '+(n+1), color:PALETTE[n % PALETTE.length]}); save(); renderAll(); break; }
     case 'del-person':
@@ -2829,6 +2952,8 @@ function handleStartupHash(){
   return null;
 }
 const hashSyncCfg = handleStartupHash();
+applyPanelLayout();
+initPanelResizers();
 setSyncStatus(navigator.onLine ? 'local' : 'offline');
 renderAll();
 initMap();
