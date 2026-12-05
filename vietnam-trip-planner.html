@@ -3314,7 +3314,7 @@
        Model
        ========================================================= */
     const STORE_KEY = 'vn-trip-planner-2026-v1';
-    const APP_BUILD = 'v11';
+    const APP_BUILD = 'v12';
     const TYPES = {
       flight: { icon: '✈️', label: 'Flight', cat: 'transport', move: true, color: '#2563eb', dash: '8 8' },
       bus: { icon: '🚌', label: 'Bus', cat: 'transport', move: true, color: '#0891b2' },
@@ -4025,24 +4025,29 @@
     }
     async function copyPairingLink() {
       const cfg = syncState.cfg || loadSyncCfg();
-      if (!cfg || !cfg.apiKey || !cfg.projectId || !cfg.pin) {
-        alert('Connect Cloud sync first (or fill in Firebase config + PIN), then copy the phone setup link.');
+      const hasSync = !!(cfg && cfg.apiKey && cfg.projectId && cfg.pin);
+      const gk = getGeminiKey();
+      if (!hasSync && !gk) {
+        alert('Add a Gemini API key (for Translate) or connect Cloud sync first, then copy the phone setup link.');
         return;
       }
-      const payload = {
-        apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId,
-        storageBucket: cfg.storageBucket, messagingSenderId: cfg.messagingSenderId, appId: cfg.appId,
-        pin: pinId(cfg.pin),
-      };
-      const gk = getGeminiKey();
+      const payload = {};
+      if (hasSync) {
+        Object.assign(payload, {
+          apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId,
+          storageBucket: cfg.storageBucket, messagingSenderId: cfg.messagingSenderId, appId: cfg.appId,
+          pin: pinId(cfg.pin),
+        });
+      }
       if (gk) payload.geminiKey = gk;
       const base = location.origin === 'null' ? location.href.split('#')[0] : (location.origin + location.pathname);
       const url = base + '#sync=' + encodeSyncPayload(payload);
+      const label = hasSync && gk ? 'Sync + Translate API key' : hasSync ? 'Cloud sync' : 'Translate API key';
       try {
         await navigator.clipboard.writeText(url);
-        toast('Phone setup link copied! Send it to your phone & tap to connect ✔', 3500);
+        toast(`Phone setup link copied (${label})! Open it on your phone ✔`, 3800);
       } catch (e) {
-        prompt('Copy this phone setup link and open it on your S23 Ultra:', url);
+        prompt(`Copy this phone setup link (${label}) and open it on your phone:`, url);
       }
     }
 
@@ -5026,10 +5031,12 @@
     /* ---------- live voice translate (zh-TW <-> vi-VN, Android + iPhone) ---------- */
     const GEMINI_KEY_STORE = 'vn-trip-planner-gemini-key';
     const TR_HIST_STORE = STORE_KEY + '-tr-hist';
-    function getGeminiKey() { try { return (localStorage.getItem(GEMINI_KEY_STORE) || '').trim(); } catch (e) { return ''; } }
+    const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
+    function cleanGeminiKey(k) { return String(k || '').replace(/^['"\s]+|['"\s]+$/g, '').trim(); }
+    function getGeminiKey() { try { return cleanGeminiKey(localStorage.getItem(GEMINI_KEY_STORE) || ''); } catch (e) { return ''; } }
     function setGeminiKey(k) {
       try {
-        const v = (k || '').trim();
+        const v = cleanGeminiKey(k);
         if (v) localStorage.setItem(GEMINI_KEY_STORE, v);
         else localStorage.removeItem(GEMINI_KEY_STORE);
       } catch (e) { }
@@ -5042,6 +5049,10 @@
       muted: false,
       rate: 1.0,
       keyOpen: false,
+      keyReveal: false,
+      keyTesting: false,
+      keyStatus: '',
+      keyOk: false,
       typeDir: 'auto',
       interim: '',
       error: '',
@@ -5053,8 +5064,10 @@
       })(),
       stream: null,
       audioCtx: null,
+      sourceNode: null,
       analyser: null,
       recorder: null,
+      abortCtrl: null,
       chunks: [],
       rafId: 0,
       turnStartedAt: 0,
@@ -5092,7 +5105,7 @@
       }
       return '';
     }
-    function trUnlockAudio() {
+    function trUnlockAudio(primeSpeech = true) {
       /* Must run synchronously inside Start click so iOS Safari unlocks AudioContext & TTS */
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -5101,6 +5114,7 @@
           if (tr.audioCtx.state === 'suspended') tr.audioCtx.resume().catch(() => { });
         }
       } catch (e) { }
+      if (!primeSpeech) return;
       try {
         if (typeof speechSynthesis !== 'undefined') {
           speechSynthesis.getVoices();
@@ -5133,7 +5147,9 @@
           clearTimeout(tr.speakGuardTimer);
           resolve();
         };
-        try { speechSynthesis.cancel(); } catch (e) { }
+        try {
+          if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+        } catch (e) { }
         const u = new SpeechSynthesisUtterance(text);
         u.lang = lang;
         u.rate = tr.rate || 1.0;
@@ -5167,9 +5183,9 @@
     function updateTrLiveUI(customMsg) {
       const st = $('#trStatus');
       if (st) {
-        const cls = tr.phase === 'listening' || tr.phase === 'hearing' ? 'rec' : (tr.phase === 'translating' || tr.phase === 'speaking' ? 'live' : '');
+        const cls = tr.error ? 'rec' : (tr.phase === 'listening' || tr.phase === 'hearing' ? 'rec' : (tr.phase === 'translating' || tr.phase === 'speaking' ? 'live' : ''));
         st.className = 'tr-status ' + cls;
-        st.innerHTML = (cls ? '<span class="tr-dot"></span>' : '') + esc(customMsg || trStatusText());
+        st.innerHTML = (!tr.error && cls ? '<span class="tr-dot"></span>' : '') + esc(customMsg || trStatusText());
       }
       const mic = $('#trMicBtn');
       if (mic) {
@@ -5216,60 +5232,146 @@
         r.readAsDataURL(blob);
       });
     }
-    async function callGeminiAudioTranslate(blob, rawMime) {
-      const key = getGeminiKey();
-      if (!key) throw new Error('Missing Gemini API key');
-      const b64 = await blobToBase64(blob);
-      const cleanMime = (rawMime || blob.type || 'audio/webm').split(';')[0].trim() || 'audio/webm';
-      const prompt = 'You are a live travel voice interpreter strictly between Traditional Chinese (Taiwan Mandarin, zh-TW — always use Traditional Chinese characters and natural Taiwanese terms like 計程車, 捷運, 老闆, 多少錢, 謝謝) and Vietnamese (vi-VN — natural polite spoken Vietnamese). Listen to the audio, detect whether the speaker spoke Chinese/Mandarin ("zh-TW") or Vietnamese ("vi-VN"), transcribe it accurately, and translate it into the other language. If the audio is only silence, background noise, or unintelligible, return {"srcLang":"zh-TW","srcText":"","tgtLang":"vi-VN","tgtText":""}. Return strict JSON with keys: srcLang, srcText, tgtLang, tgtText.';
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: cleanMime, data: b64 } },
-            ],
-          }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1,
-          },
-        }),
-      });
-      if (!res.ok) {
-        const errTxt = await res.text().catch(() => '');
-        if (res.status === 400 || res.status === 403) throw new Error('Gemini API key rejected — check key in ⚡ Auto-Detect');
-        if (res.status === 429) throw new Error('Gemini rate limit reached — wait a few seconds');
-        throw new Error('Gemini error HTTP ' + res.status + (errTxt ? ': ' + errTxt.slice(0, 80) : ''));
+    function parseGeminiJson(raw) {
+      const s = String(raw || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
+      if (!s) return {};
+      try { return JSON.parse(s); } catch (e) { }
+      const m = s.match(/\{[\s\S]*\}/);
+      if (m) {
+        try { return JSON.parse(m[0]); } catch (e) { }
       }
-      const data = await res.json();
-      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const clean = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      const obj = JSON.parse(clean || '{}');
+      throw new Error('Could not read translation response — please try speaking again');
+    }
+    async function geminiGenerate(parts, opts = {}) {
+      const key = cleanGeminiKey(opts.keyOverride !== undefined ? opts.keyOverride : getGeminiKey());
+      if (!key) throw Object.assign(new Error('Missing Gemini API key'), { fatalKey: true });
+      const timeoutMs = opts.timeoutMs || 20000;
+      let lastErr = null;
+      for (const model of GEMINI_MODELS) {
+        let tryMinimal = true;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const ctrl = new AbortController();
+          if (opts.trackAbort) tr.abortCtrl = ctrl;
+          const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+          try {
+            const genCfg = { responseMimeType: 'application/json', temperature: 0.1 };
+            if (tryMinimal) genCfg.thinkingConfig = { thinkingLevel: 'minimal' };
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: ctrl.signal,
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts }],
+                generationConfig: genCfg,
+              }),
+            });
+            clearTimeout(timer);
+            if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
+            if (!res.ok) {
+              const errTxt = await res.text().catch(() => '');
+              let apiMsg = '';
+              try { apiMsg = JSON.parse(errTxt)?.error?.message || ''; } catch (e) { }
+              if (res.status === 400 && tryMinimal && /thinking|invalid argument/i.test(apiMsg)) {
+                tryMinimal = false;
+                continue;
+              }
+              if (res.status === 401 || res.status === 403 || /api[_\s-]*key|permission/i.test(apiMsg)) {
+                throw Object.assign(new Error('Gemini API key rejected — check your key at aistudio.google.com/apikey'), { fatalKey: true });
+              }
+              if (res.status === 404 || res.status === 503) {
+                lastErr = new Error(apiMsg || `Model ${model} unavailable (HTTP ${res.status})`);
+                break;
+              }
+              if (res.status === 429) {
+                lastErr = Object.assign(new Error('Gemini rate limit reached — wait a few seconds and tap Start'), { rateLimit: true });
+                break;
+              }
+              throw new Error(apiMsg ? ('Gemini: ' + apiMsg.slice(0, 120)) : ('Gemini HTTP ' + res.status));
+            }
+            const data = await res.json();
+            const outParts = data?.candidates?.[0]?.content?.parts || [];
+            const raw = outParts.filter(p => p && typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
+            return { raw, model };
+          } catch (err) {
+            clearTimeout(timer);
+            if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
+            if (err && err.name === 'AbortError') {
+              if (opts.trackAbort && !tr.active) throw Object.assign(new Error('Stopped'), { aborted: true });
+              throw new Error('Translation timed out — check internet and try again');
+            }
+            if (err && err.fatalKey) throw err;
+            lastErr = err;
+            break;
+          }
+        }
+      }
+      throw lastErr || new Error('Gemini service unavailable — please try again');
+    }
+    async function verifyGeminiKey(rawKey) {
+      const k = cleanGeminiKey(rawKey);
+      if (!k) return { ok: false, msg: 'Paste a Gemini API key first.' };
+      if (!navigator.onLine) return { ok: true, offline: true, msg: 'Saved locally (offline — will verify when online).' };
+      const { model } = await geminiGenerate([{ text: 'Reply with strict JSON only: {"ok":true}' }], { keyOverride: k, timeoutMs: 12000 });
+      return { ok: true, model, msg: `API key verified ✔ (${model})` };
+    }
+    async function handleSaveGeminiKey(rawKey, source = 'translate') {
+      const v = cleanGeminiKey(rawKey);
+      trStopAll(true);
+      setGeminiKey(v);
+      tr.error = '';
+      if (!v) {
+        tr.keyStatus = '';
+        tr.keyOk = false;
+        tr.keyOpen = false;
+        if (ui.tab === 'translate') renderTranslate($('#view-translate'));
+        else if (ui.tab === 'settings') renderAll();
+        toast('Switched to Free 2-Button mode');
+        return;
+      }
+      tr.keyTesting = true;
+      tr.keyStatus = 'Testing API key with Gemini…';
+      tr.keyOk = false;
+      if (ui.tab === 'translate') renderTranslate($('#view-translate'));
+      else if (ui.tab === 'settings') renderAll();
+      try {
+        const res = await verifyGeminiKey(v);
+        tr.keyTesting = false;
+        tr.keyOk = !!res.ok;
+        tr.keyStatus = res.msg;
+        if (res.ok && source === 'translate') tr.keyOpen = false;
+        toast(res.msg, 3500);
+      } catch (err) {
+        tr.keyTesting = false;
+        tr.keyOk = false;
+        tr.keyStatus = (err && err.message) ? err.message : 'API key test failed';
+        tr.keyOpen = true;
+        toast(tr.keyStatus, 4000);
+      }
+      if (ui.tab === 'translate') renderTranslate($('#view-translate'));
+      else if (ui.tab === 'settings') renderAll();
+    }
+    async function callGeminiAudioTranslate(blob, rawMime) {
+      const b64 = await blobToBase64(blob);
+      let cleanMime = (rawMime || blob.type || '').split(';')[0].trim().toLowerCase();
+      if (cleanMime === 'video/mp4') cleanMime = 'audio/mp4';
+      if (!cleanMime) cleanMime = /iPad|iPhone|iPod/.test(navigator.userAgent || '') ? 'audio/mp4' : 'audio/webm';
+      const prompt = 'You are a live travel voice interpreter strictly between Traditional Chinese (Taiwan Mandarin, zh-TW — always use Traditional Chinese characters and natural Taiwanese terms like 計程車, 捷運, 老闆, 多少錢, 謝謝) and Vietnamese (vi-VN — natural polite spoken Vietnamese). Listen to the audio, detect whether the speaker spoke Chinese/Mandarin ("zh-TW") or Vietnamese ("vi-VN"), transcribe it accurately, and translate it into the other language. If the audio is only silence, background noise, or unintelligible, return {"srcLang":"zh-TW","srcText":"","tgtLang":"vi-VN","tgtText":""}. Return strict JSON with keys: srcLang, srcText, tgtLang, tgtText.';
+      const { raw } = await geminiGenerate([
+        { text: prompt },
+        { inline_data: { mime_type: cleanMime, data: b64 } },
+      ], { trackAbort: true, timeoutMs: 20000 });
+      const obj = parseGeminiJson(raw);
       const srcLang = obj.srcLang === 'vi-VN' ? 'vi-VN' : 'zh-TW';
       const tgtLang = srcLang === 'vi-VN' ? 'zh-TW' : 'vi-VN';
       return { srcLang, srcText: (obj.srcText || '').trim(), tgtLang, tgtText: (obj.tgtText || '').trim() };
     }
     async function callGeminiTextTranslate(text, dir) {
-      const key = getGeminiKey();
       const dirHint = dir === 'zh-TW' ? 'Source is Traditional Chinese (Taiwan); translate to natural spoken Vietnamese.'
         : dir === 'vi-VN' ? 'Source is Vietnamese; translate to Traditional Chinese (Taiwan Mandarin, 繁體中文).'
           : 'Auto-detect whether the text is Chinese/Mandarin ("zh-TW") or Vietnamese ("vi-VN") and translate into the other language.';
       const prompt = `${dirHint} Always use Traditional Chinese characters (Taiwan phrasing) for zh-TW. Return strict JSON only: {"srcLang":"zh-TW"|"vi-VN","srcText":"...","tgtLang":"vi-VN"|"zh-TW","tgtText":"..."}. Text: ${text}`;
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
-        }),
-      });
-      if (!res.ok) throw new Error('Gemini HTTP ' + res.status);
-      const data = await res.json();
-      const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '').replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      const obj = JSON.parse(raw || '{}');
+      const { raw } = await geminiGenerate([{ text: prompt }], { timeoutMs: 18000 });
+      const obj = parseGeminiJson(raw);
       const srcLang = obj.srcLang === 'vi-VN' ? 'vi-VN' : 'zh-TW';
       const tgtLang = srcLang === 'vi-VN' ? 'zh-TW' : 'vi-VN';
       return { srcLang, srcText: text, tgtLang, tgtText: (obj.tgtText || '').trim() };
@@ -5295,18 +5397,27 @@
       return out2;
     }
 
-    function trStopAll() {
+    function trStopAll(clearErr = false) {
       tr.active = false;
+      if (clearErr) tr.error = '';
       clearTimeout(tr.resumeTimer);
       clearTimeout(tr.speakGuardTimer);
       cancelAnimationFrame(tr.rafId);
       tr.rafId = 0;
+      if (tr.abortCtrl) {
+        try { tr.abortCtrl.abort(); } catch (e) { }
+        tr.abortCtrl = null;
+      }
       if (tr.recorder) {
         try {
           tr.recorder.onstop = null;
           if (tr.recorder.state !== 'inactive') tr.recorder.stop();
         } catch (e) { }
         tr.recorder = null;
+      }
+      if (tr.sourceNode) {
+        try { tr.sourceNode.disconnect(); } catch (e) { }
+        tr.sourceNode = null;
       }
       if (tr.stream) {
         tr.stream.getTracks().forEach(t => { try { t.stop(); } catch (e) { } });
@@ -5342,7 +5453,14 @@
     async function trStartAuto() {
       if (!navigator.onLine) { tr.error = 'Need internet connection for live translation.'; updateTrLiveUI(); return; }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        tr.error = 'Microphone not available in this browser.';
+        tr.error = window.isSecureContext === false
+          ? 'Microphone requires HTTPS — open the https:// app link (not plain http://).'
+          : 'Microphone not available in this browser.';
+        updateTrLiveUI();
+        return;
+      }
+      if (typeof MediaRecorder === 'undefined') {
+        tr.error = 'Audio recording is not supported in this browser — open in Chrome or Safari, or use the text bar below.';
         updateTrLiveUI();
         return;
       }
@@ -5357,10 +5475,10 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!tr.audioCtx || tr.audioCtx.state === 'closed') tr.audioCtx = new AC();
         if (tr.audioCtx.state === 'suspended') await tr.audioCtx.resume();
-        const src = tr.audioCtx.createMediaStreamSource(tr.stream);
+        tr.sourceNode = tr.audioCtx.createMediaStreamSource(tr.stream);
         tr.analyser = tr.audioCtx.createAnalyser();
         tr.analyser.fftSize = 1024;
-        src.connect(tr.analyser);
+        tr.sourceNode.connect(tr.analyser);
         trBeginAutoTurn();
       } catch (err) {
         trStopAll();
@@ -5392,11 +5510,13 @@
       rec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) tr.chunks.push(ev.data); };
       rec.onstop = () => {
         cancelAnimationFrame(tr.rafId);
-        const blob = new Blob(tr.chunks, { type: rec.mimeType || mime || 'audio/webm' });
+        const recMime = rec.mimeType || mime || (/iPad|iPhone|iPod/.test(navigator.userAgent || '') ? 'audio/mp4' : 'audio/webm');
+        const blob = new Blob(tr.chunks, { type: recMime });
         tr.chunks = [];
-        trHandleAutoClip(blob, rec.mimeType || mime || 'audio/webm');
+        trHandleAutoClip(blob, recMime);
       };
-      rec.start(200);
+      /* Start without timeslice so iOS Safari audio/mp4 emits one clean valid MP4 container on stop() */
+      rec.start();
       trSetPhase('listening');
       trWatchVad();
     }
@@ -5436,6 +5556,8 @@
             tr.hasSpeech = true;
             trSetPhase('hearing');
           }
+        } else if (!tr.hasSpeech && tr.speechMs > 0) {
+          tr.speechMs = Math.max(0, tr.speechMs - dt * 0.5);
         }
         const elapsed = now - tr.turnStartedAt;
         if (tr.hasSpeech && (now - tr.lastLoudAt >= SILENCE_MS || elapsed >= MAX_TURN_MS)) {
@@ -5454,12 +5576,13 @@
 
     async function trHandleAutoClip(blob, mime) {
       if (!tr.active) return;
-      if (!tr.hasSpeech || !blob || blob.size < 1200) {
+      if (!tr.hasSpeech || !blob || blob.size < 500) {
         trBeginAutoTurn();
         return;
       }
       trSetMicTracks(false);
       trSetPhase('translating');
+      let hadTransientErr = false;
       try {
         const res = await callGeminiAudioTranslate(blob, mime);
         if (!tr.active) return;
@@ -5470,12 +5593,27 @@
           await trSpeak(res.tgtText, res.tgtLang);
         }
       } catch (err) {
+        if (err && err.aborted) return;
         tr.error = err && err.message ? err.message : 'Translation error';
-        toast(tr.error, 3500);
+        toast(tr.error, 4000);
+        if (err && err.fatalKey) {
+          trStopAll(false);
+          tr.keyOpen = true;
+          tr.keyOk = false;
+          tr.keyStatus = tr.error;
+          renderTranslate($('#view-translate'));
+          return;
+        }
+        if (err && err.rateLimit) {
+          trStopAll(false);
+          updateTrLiveUI();
+          return;
+        }
+        hadTransientErr = true;
       }
       if (!tr.active) return;
       if (tr.continuous) {
-        tr.resumeTimer = setTimeout(() => { if (tr.active) trBeginAutoTurn(); }, 350);
+        tr.resumeTimer = setTimeout(() => { if (tr.active) trBeginAutoTurn(); }, hadTransientErr ? 1500 : 350);
       } else {
         trStopAll();
       }
@@ -5490,8 +5628,7 @@
         return;
       }
       if (!navigator.onLine) { tr.error = 'Need internet connection for live translation.'; updateTrLiveUI(); return; }
-      trStopAll();
-      tr.error = '';
+      trStopAll(true);
       tr.dualLang = lang;
       tr.active = true;
       trBeginFreeTurn();
@@ -5582,13 +5719,13 @@
       const text = (inp ? inp.value : '').trim();
       if (!text) return;
       if (!navigator.onLine) { toast('Need internet to translate'); return; }
-      trUnlockAudio();
+      trUnlockAudio(true);
       const dir = sel ? sel.value : 'auto';
       tr.typeDir = dir;
       if (inp) inp.value = '';
       tr.error = '';
       const wasActive = tr.active;
-      if (wasActive) trStopAll();
+      if (wasActive) trStopAll(true);
       trSetPhase('translating', 'Translating text…');
       try {
         let res;
@@ -5607,7 +5744,7 @@
         }
       } catch (err) {
         tr.error = err && err.message ? err.message : 'Translation failed';
-        toast(tr.error, 3500);
+        toast(tr.error, 4000);
       }
       trSetPhase('idle');
     }
@@ -5669,22 +5806,25 @@
         </div>`;
 
       if (tr.keyOpen) {
-        h += `<div class="tr-key-box">
+        h += `<form class="tr-key-box" id="trKeyForm">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
             <b>⚡ 1-Button Auto-Detect (Free Gemini API Key)</b>
             <button type="button" class="btn sm ghost" data-action="tr-toggle-key">✕</button>
           </div>
           <p class="hint" style="margin:0 0 8px">
-            Works on both <b>Android & iPhone</b> with true automatic 🇹🇼/🇻🇳 detection.
+            Works on both <b>Android & iPhone</b> with automatic 🇹🇼/🇻🇳 detection (Gemini 3.5 Flash Lite).
             Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
-            Saved on this device only (never uploaded to Firestore) and included in your Phone Setup Link.
+            Saved on this device only (never uploaded to Firestore) and bundled into your Phone Setup Link.
           </p>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <input type="password" class="inp" id="trKeyInput" value="${esc(getGeminiKey())}" placeholder="AIza..." style="flex:1;min-width:180px" autocomplete="off">
-            <button type="button" class="btn sm primary" data-action="tr-save-key">Save</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <input type="${tr.keyReveal ? 'text' : 'password'}" class="inp" id="trKeyInput" value="${esc(getGeminiKey())}" placeholder="AIza... or AQ...." style="flex:1;min-width:180px" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn sm" data-action="tr-reveal-key" title="Show or hide key">${tr.keyReveal ? '🙈' : '👁️'}</button>
+            <button type="submit" class="btn sm primary" ${tr.keyTesting ? 'disabled' : ''}>${tr.keyTesting ? 'Testing…' : 'Save & Test'}</button>
+            ${hasKey ? '<button type="button" class="btn sm" data-action="copy-pair-link" title="Copy 1-tap link to send this key to your phone">🔗 Phone link</button>' : ''}
             ${hasKey ? '<button type="button" class="btn sm danger" data-action="tr-clear-key">Clear</button>' : ''}
           </div>
-        </div>`;
+          ${tr.keyStatus ? `<p class="hint" style="margin:8px 0 0;font-weight:700;color:${tr.keyOk ? 'var(--accent)' : 'var(--danger)'}">${esc(tr.keyStatus)}</p>` : ''}
+        </form>`;
       }
 
       h += `<div class="tr-stage">
@@ -5729,6 +5869,11 @@
       </div>`;
 
       el.innerHTML = h;
+      const kf = $('#trKeyForm');
+      if (kf) kf.addEventListener('submit', e => {
+        e.preventDefault();
+        handleSaveGeminiKey(($('#trKeyInput') || {}).value || '', 'translate');
+      });
       const tf = $('#trTypeForm');
       if (tf) tf.addEventListener('submit', e => { e.preventDefault(); trHandleTypeTranslate(); });
       updateTrLiveUI();
@@ -5768,6 +5913,16 @@
         ${isConnected ? '<button class="btn" data-action="copy-pair-link">🔗 Copy phone setup link</button><button class="btn" data-action="sync-push">↑ Push now</button><button class="btn" data-action="sync-pull">↓ Pull now</button><button class="btn" data-action="sync-disconnect">Disconnect</button>' : '<button class="btn" data-action="copy-pair-link">🔗 Copy phone setup link</button>'}
       </div>
       <p class="hint" id="syncStatusText">Status: <b>${esc(syncState.status)}</b>${syncState.error ? ' — ' + esc(syncState.error) : ''}${isDirty() && syncState.cfg ? ' · <i>pending offline edits</i>' : ''}</p>
+    </div>
+    <div class="card"><h3>🌐 Live Voice Translate (Gemini API Key)</h3>
+      <p class="hint" style="margin-top:-6px">Enables 1-button automatic 🇹🇼 繁體中文 ↔ 🇻🇳 Tiếng Việt voice translation on Android & iPhone. Saved on this device only (never uploaded to Firestore) and automatically bundled into <b>🔗 Copy phone setup link</b>.</p>
+      <div class="add-row" style="flex-wrap:wrap;align-items:center">
+        <input type="${tr.keyReveal ? 'text' : 'password'}" class="inp" id="settingsGeminiKey" value="${esc(getGeminiKey())}" placeholder="AIza... or AQ...." style="flex:1;min-width:200px" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn sm" data-action="tr-reveal-key" title="Show or hide key">${tr.keyReveal ? '🙈' : '👁️'}</button>
+        <button type="button" class="btn primary" data-action="settings-save-gemini" ${tr.keyTesting ? 'disabled' : ''}>${tr.keyTesting ? 'Testing…' : 'Save & Test'}</button>
+        ${getGeminiKey() ? '<button type="button" class="btn" data-action="copy-pair-link">🔗 Copy phone setup link</button><button type="button" class="btn danger" data-action="tr-clear-key">Clear</button>' : ''}
+      </div>
+      <p class="hint" style="margin-top:6px;${tr.keyStatus ? `font-weight:700;color:${tr.keyOk ? 'var(--accent)' : 'var(--danger)'}` : ''}">${tr.keyStatus ? esc(tr.keyStatus) : (getGeminiKey() ? 'Status: <b>Auto-Detect key saved on this device ✔</b>' : 'No key saved yet — using Free 2-Button mode. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.')}</p>
     </div>
     <div class="card"><h3>🗺️ Offline maps & app</h3>
       <p class="hint" style="margin-top:-6px">Pre-download map tiles on Wi-Fi for Vietnam overview, Hà Nội, Sài Gòn, Buôn Ma Thuột, and the Hà Giang loop so Cute & Clean maps work with zero signal.</p>
@@ -6155,16 +6310,16 @@
           if ((ui.tab === 'plan' || ui.tab === 'map') && map) setTimeout(() => { map.invalidateSize(); renderMap(); }, 80);
           break;
         case 'tr-start':
-          trUnlockAudio();
+          trUnlockAudio(true);
           if (!tr.active) trStartAuto();
           else if (tr.phase === 'hearing' || tr.phase === 'listening') trForceSendTurn();
           break;
         case 'tr-stop':
-          trStopAll();
+          trStopAll(true);
           break;
         case 'tr-dual-start': {
           const lang = a.dataset.lang === 'vi-VN' ? 'vi-VN' : 'zh-TW';
-          trUnlockAudio();
+          trUnlockAudio(true);
           if (tr.active && tr.dualLang === lang) trForceSendTurn();
           else trStartFree(lang);
           break; }
@@ -6172,21 +6327,27 @@
           tr.keyOpen = !tr.keyOpen;
           renderTranslate($('#view-translate'));
           break;
+        case 'tr-reveal-key':
+          tr.keyReveal = !tr.keyReveal;
+          if (ui.tab === 'translate') renderTranslate($('#view-translate'));
+          else if (ui.tab === 'settings') renderAll();
+          break;
         case 'tr-save-key': {
           const v = ($('#trKeyInput') || {}).value || '';
-          trStopAll();
-          setGeminiKey(v);
-          tr.keyOpen = false;
-          tr.error = '';
-          renderTranslate($('#view-translate'));
-          toast(getGeminiKey() ? 'Auto-Detect enabled ✔' : 'Switched to Free 2-Button mode');
+          handleSaveGeminiKey(v, 'translate');
+          break; }
+        case 'settings-save-gemini': {
+          const v = ($('#settingsGeminiKey') || {}).value || '';
+          handleSaveGeminiKey(v, 'settings');
           break; }
         case 'tr-clear-key':
-          trStopAll();
+          trStopAll(true);
           setGeminiKey('');
           tr.keyOpen = false;
-          tr.error = '';
-          renderTranslate($('#view-translate'));
+          tr.keyStatus = '';
+          tr.keyOk = false;
+          if (ui.tab === 'translate') renderTranslate($('#view-translate'));
+          else renderAll();
           toast('Gemini key cleared — using Free 2-Button mode');
           break;
         case 'tr-mute':
@@ -6205,7 +6366,7 @@
           break;
         case 'tr-replay': {
           const m = tr.history.find(x => x.id === id);
-          if (m) { trUnlockAudio(); trSpeak(m.tgtText, m.tgtLang); }
+          if (m) { trUnlockAudio(false); trSpeak(m.tgtText, m.tgtLang); }
           break; }
         case 'tr-big':
           openBigText(id);
@@ -6507,6 +6668,7 @@
     window.addEventListener('offline', () => setSyncStatus('offline'));
 
     /* boot */
+    let hashPairedGemini = false;
     function handleStartupHash() {
       const h = (location.hash || '').replace(/^#/, '');
       if (!h) return null;
@@ -6514,8 +6676,12 @@
         try {
           const payload = decodeSyncPayload(h.slice(5));
           history.replaceState(null, '', location.pathname + location.search);
-          if (payload && payload.geminiKey) setGeminiKey(payload.geminiKey);
+          if (payload && payload.geminiKey) {
+            setGeminiKey(payload.geminiKey);
+            hashPairedGemini = true;
+          }
           if (payload && payload.apiKey && payload.projectId && payload.pin) return payload;
+          if (hashPairedGemini) ui.tab = 'translate';
         } catch (e) { }
       }
       if (h.startsWith('tab=')) {
@@ -6539,8 +6705,10 @@
     const bootCfg = hashSyncCfg || loadSyncCfg();
     if (bootCfg && bootCfg.apiKey && bootCfg.pin) {
       connectSync(bootCfg).then(() => {
-        if (hashSyncCfg) toast('Paired & connected to live trip sync ✔', 3500);
+        if (hashSyncCfg) toast(hashPairedGemini ? 'Paired Cloud Sync + Gemini Translate key ✔' : 'Paired & connected to live trip sync ✔', 3800);
       }).catch(err => setSyncStatus('error', err.message));
+    } else if (hashPairedGemini) {
+      toast('Gemini Translate key paired ✔ Auto-Detect is ready!', 3800);
     }
   </script>
 </body>
