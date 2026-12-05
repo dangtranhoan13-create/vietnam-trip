@@ -1,5 +1,5 @@
 /* Vietnam Trip Planner — offline app shell + normalized map tile cache */
-const SHELL = 'vn-trip-shell-v10';
+const SHELL = 'vn-trip-shell-v11';
 const TILES = 'vn-trip-tiles-v3';
 const SHELL_URLS = [
   './',
@@ -56,7 +56,10 @@ function isBypassUrl(url){
       || url.includes('identitytoolkit.googleapis.com')
       || url.includes('securetoken.googleapis.com')
       || url.includes('firebaseinstallations.googleapis.com')
-      || url.includes('www.googleapis.com/storage');
+      || url.includes('www.googleapis.com/storage')
+      || url.includes('generativelanguage.googleapis.com')
+      || url.includes('translate.googleapis.com')
+      || url.includes('api.mymemory.translated.net');
 }
 
 async function handleTile(req){
