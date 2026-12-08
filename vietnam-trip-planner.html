@@ -15,6 +15,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="dns-prefetch" href="https://generativelanguage.googleapis.com">
   <link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin>
+  <link rel="dns-prefetch" href="https://translate.googleapis.com">
+  <link rel="preconnect" href="https://translate.googleapis.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -2895,13 +2897,40 @@
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: 18px;
-      padding: 18px 14px 16px;
+      padding: 13px 12px 12px;
       box-shadow: var(--shadow);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
+      gap: 9px;
       text-align: center
+    }
+
+    .tr-eng-switch {
+      display: inline-flex;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 2px;
+      gap: 2px
+    }
+
+    .tr-eng-switch button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all .15s
+    }
+
+    .tr-eng-switch button.on {
+      background: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: 0 2px 8px rgba(15, 118, 110, .25)
     }
 
     .tr-status {
@@ -2951,8 +2980,8 @@
 
     .tr-mic {
       --lvl: 0;
-      width: 112px;
-      height: 112px;
+      width: 96px;
+      height: 96px;
       border-radius: 50%;
       border: 0;
       background: linear-gradient(135deg, var(--accent), #0d9488);
@@ -3316,7 +3345,7 @@
        Model
        ========================================================= */
     const STORE_KEY = 'vn-trip-planner-2026-v1';
-    const APP_BUILD = 'v13';
+    const APP_BUILD = 'v14';
     const TYPES = {
       flight: { icon: '✈️', label: 'Flight', cat: 'transport', move: true, color: '#2563eb', dash: '8 8' },
       bus: { icon: '🚌', label: 'Bus', cat: 'transport', move: true, color: '#0891b2' },
@@ -5034,8 +5063,10 @@
     const GEMINI_KEY_STORE = 'vn-trip-planner-gemini-key';
     const TR_HIST_STORE = STORE_KEY + '-tr-hist';
     const TR_PREF_STORE = STORE_KEY + '-tr-pref';
-    const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'];
-    const TR_AUDIO_SYS = 'Live interpreter between Taiwan Mandarin (zh-TW, Traditional Chinese) and Vietnamese (vi-VN). Detect spoken language and output ONLY 2 lines:\nLine 1: <VI or TW>|<natural translation into the other language>\nLine 2: <accurate transcript of what was spoken>\nIf silence/noise/unintelligible, output EMPTY.';
+    const TR_RATES = [0.85, 1.0, 1.15, 1.25, 1.4];
+    const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'];
+    const trModelCooldown = {};
+    const TR_AUDIO_SYS = 'Live interpreter between Taiwan Mandarin (zh-TW, Traditional Chinese) and Vietnamese (vi-VN). Translate EVERY word completely into natural target language — NEVER leave source-language words untranslated. Output ONLY 2 lines:\nLine 1: <VI or TW>|<complete natural translation>\nLine 2: <accurate transcript of what was spoken>\nIf silence/noise/unintelligible, output EMPTY.';
     function cleanGeminiKey(k) { return String(k || '').replace(/^['"\s]+|['"\s]+$/g, '').trim(); }
     function getGeminiKey() { try { return cleanGeminiKey(localStorage.getItem(GEMINI_KEY_STORE) || ''); } catch (e) { return ''; } }
     function setGeminiKey(k) {
@@ -5049,15 +5080,16 @@
       try { return JSON.parse(localStorage.getItem(TR_PREF_STORE) || '{}') || {}; } catch (e) { return {}; }
     })();
     function trSavePref() {
-      try { localStorage.setItem(TR_PREF_STORE, JSON.stringify({ rate: tr.rate, pauseMs: tr.pauseMs })); } catch (e) { }
+      try { localStorage.setItem(TR_PREF_STORE, JSON.stringify({ rate: tr.rate, pauseMs: tr.pauseMs, engine: tr.engine })); } catch (e) { }
     }
     const tr = {
       active: false,
       phase: 'idle', // idle | listening | hearing | translating | speaking
       dualLang: 'zh-TW',
+      engine: trPref.engine === 'instant' ? 'instant' : 'auto', // auto (1-Btn Gemini) | instant (2-Btn 0.3s)
       continuous: true,
       muted: false,
-      rate: [0.85, 1.0, 1.15].includes(trPref.rate) ? trPref.rate : 1.0,
+      rate: TR_RATES.includes(trPref.rate) ? trPref.rate : 1.15,
       pauseMs: trPref.pauseMs === 1000 ? 1000 : 600,
       keyOpen: false,
       keyReveal: false,
@@ -5078,7 +5110,8 @@
       sourceNode: null,
       analyser: null,
       recorder: null,
-      abortCtrl: null,
+      abortCtrls: new Set(),
+      turnSeq: 0,
       chunks: [],
       rafId: 0,
       turnStartedAt: 0,
@@ -5093,6 +5126,7 @@
       speakGuardTimer: null,
       voicesReady: false,
     };
+    function trUsingAuto() { return !!getGeminiKey() && (tr.engine !== 'instant' || !trSpeechRecClass()); }
     if (typeof speechSynthesis !== 'undefined') {
       const loadV = () => { tr.voicesReady = speechSynthesis.getVoices().length > 0; };
       loadV();
@@ -5139,13 +5173,17 @@
     function trPickVoice(lang) {
       if (typeof speechSynthesis === 'undefined') return null;
       const voices = speechSynthesis.getVoices() || [];
-      const target = lang === 'vi-VN' ? 'vi' : 'zh-tw';
       const norm = s => String(s || '').toLowerCase().replace('_', '-');
-      return voices.find(v => norm(v.lang) === target && /google|meijia|linh|natural|premium/i.test(v.name))
-        || voices.find(v => norm(v.lang) === target)
-        || (lang === 'zh-TW'
-          ? (voices.find(v => /zh-hant|zh-tw|zh-hk/.test(norm(v.lang))) || voices.find(v => norm(v.lang).startsWith('zh')))
-          : voices.find(v => norm(v.lang).startsWith('vi')))
+      if (lang === 'zh-TW') {
+        return voices.find(v => norm(v.lang) === 'zh-tw' && /google|meijia|taiwan|natural|premium/i.test(v.name))
+          || voices.find(v => norm(v.lang) === 'zh-tw')
+          || voices.find(v => /zh-hant|zh-hk/.test(norm(v.lang)))
+          || voices.find(v => norm(v.lang).startsWith('zh'))
+          || null;
+      }
+      return voices.find(v => norm(v.lang).startsWith('vi') && /google|linh|natural|premium/i.test(v.name))
+        || voices.find(v => norm(v.lang) === 'vi-vn')
+        || voices.find(v => norm(v.lang).startsWith('vi'))
         || null;
     }
     function trSpeak(text, lang) {
@@ -5183,13 +5221,13 @@
       updateTrLiveUI(statusMsg);
     }
     function trStatusText() {
-      const hasKey = !!getGeminiKey();
+      const useAuto = trUsingAuto();
       if (tr.error) return tr.error;
-      if (tr.phase === 'listening') return hasKey ? 'Listening… speak 🇹🇼 TW or 🇻🇳 VN' : `Listening (${trLangName(tr.dualLang)})…`;
+      if (tr.phase === 'listening') return useAuto ? 'Listening… speak 🇹🇼 TW or 🇻🇳 VN' : `Listening (${trLangName(tr.dualLang)})…`;
       if (tr.phase === 'hearing') return 'Hearing speech… pause or tap mic to send';
-      if (tr.phase === 'translating') return 'Translating…';
+      if (tr.phase === 'translating') return useAuto ? 'Translating… (tap mic to cancel)' : 'Translating…';
       if (tr.phase === 'speaking') return 'Speaking translation… (mic paused)';
-      return hasKey ? 'Tap Start — auto-detects 🇹🇼 TW & 🇻🇳 VN' : 'Tap a language to speak (or add free Gemini key for Auto-Detect)';
+      return useAuto ? 'Tap Start — auto-detects 🇹🇼 TW & 🇻🇳 VN' : 'Instant mode (~0.3s) — tap a language to speak';
     }
     function updateTrLiveUI(customMsg) {
       const st = $('#trStatus');
@@ -5212,7 +5250,7 @@
       const intEl = $('#trInterim');
       if (intEl) intEl.textContent = tr.interim || '';
       document.querySelectorAll('.tr-lang-btn').forEach(b => {
-        b.classList.toggle('on', tr.active && !getGeminiKey() && b.dataset.lang === tr.dualLang);
+        b.classList.toggle('on', tr.active && !trUsingAuto() && b.dataset.lang === tr.dualLang);
       });
     }
     function trAddTurn(srcLang, srcText, tgtLang, tgtText, ms) {
@@ -5288,116 +5326,207 @@
       const outParts = data?.candidates?.[0]?.content?.parts || [];
       return outParts.filter(p => p && typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
     }
+    function orderedGeminiModels() {
+      const now = Date.now();
+      const healthy = GEMINI_MODELS.filter(m => !(trModelCooldown[m] > now));
+      const cooled = GEMINI_MODELS.filter(m => trModelCooldown[m] > now);
+      return [...healthy, ...cooled];
+    }
+    async function fetchGeminiOnce(model, key, parts, opts) {
+      const timeoutMs = opts.timeoutMs || 9000;
+      const useStream = opts.stream !== false;
+      let tryMinimal = true;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const ctrl = new AbortController();
+        if (opts.trackAbort) tr.abortCtrls.add(ctrl);
+        if (opts.parentSignal) {
+          if (opts.parentSignal.aborted) { ctrl.abort(); }
+          else opts.parentSignal.addEventListener('abort', () => ctrl.abort(), { once: true });
+        }
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const genCfg = { temperature: 0.1, maxOutputTokens: opts.maxOutputTokens || 160 };
+          if (opts.json) genCfg.responseMimeType = 'application/json';
+          if (tryMinimal) genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+          const body = { contents: [{ role: 'user', parts }], generationConfig: genCfg };
+          if (opts.system) body.systemInstruction = { parts: [{ text: opts.system }] };
+          const endpoint = useStream ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${endpoint}key=${encodeURIComponent(key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify(body),
+          });
+          if (!res.ok) {
+            clearTimeout(timer);
+            tr.abortCtrls.delete(ctrl);
+            const errTxt = await res.text().catch(() => '');
+            let apiMsg = '';
+            try { apiMsg = JSON.parse(errTxt)?.error?.message || ''; } catch (e) { }
+            if (res.status === 400 && tryMinimal && /thinking|invalid argument/i.test(apiMsg)) {
+              tryMinimal = false;
+              continue;
+            }
+            if (res.status === 401 || res.status === 403 || /api[_\s-]*key|permission/i.test(apiMsg)) {
+              throw Object.assign(new Error('Gemini API key rejected — check your key at aistudio.google.com/api-keys'), { fatalKey: true });
+            }
+            if (res.status === 404 || res.status === 503 || res.status === 429) {
+              trModelCooldown[model] = Date.now() + (res.status === 404 ? 300000 : 90000);
+              const e = new Error(res.status === 429 ? 'Gemini rate limit reached — wait a few seconds' : (apiMsg || `Model ${model} busy (${res.status})`));
+              if (res.status === 429) e.rateLimit = true;
+              throw e;
+            }
+            throw new Error(apiMsg ? ('Gemini: ' + apiMsg.slice(0, 120)) : ('Gemini HTTP ' + res.status));
+          }
+          return { res, model, ctrl, timer };
+        } catch (err) {
+          clearTimeout(timer);
+          tr.abortCtrls.delete(ctrl);
+          if (err && err.name === 'AbortError') {
+            if (opts.trackAbort && !tr.active) throw Object.assign(new Error('Stopped'), { aborted: true });
+            if (opts.parentSignal && opts.parentSignal.aborted) throw Object.assign(new Error('Cancelled'), { racedOut: true });
+            trModelCooldown[model] = Date.now() + 60000;
+            throw new Error('Translation timed out — trying backup model');
+          }
+          throw err;
+        }
+      }
+      throw new Error('Model unavailable');
+    }
     async function geminiStream(parts, opts = {}) {
       const key = cleanGeminiKey(opts.keyOverride !== undefined ? opts.keyOverride : getGeminiKey());
       if (!key) throw Object.assign(new Error('Missing Gemini API key'), { fatalKey: true });
-      const timeoutMs = opts.timeoutMs || 10000;
       const useStream = opts.stream !== false;
+      const models = orderedGeminiModels();
+      let winner = null;
       let lastErr = null;
-      for (const model of GEMINI_MODELS) {
-        let tryMinimal = true;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const ctrl = new AbortController();
-          if (opts.trackAbort) tr.abortCtrl = ctrl;
-          const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-          try {
-            const genCfg = { temperature: 0.1, maxOutputTokens: opts.maxOutputTokens || 160 };
-            if (opts.json) genCfg.responseMimeType = 'application/json';
-            if (tryMinimal) genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
-            const body = { contents: [{ role: 'user', parts }], generationConfig: genCfg };
-            if (opts.system) body.systemInstruction = { parts: [{ text: opts.system }] };
-            const endpoint = useStream ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
-            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${endpoint}key=${encodeURIComponent(key)}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: ctrl.signal,
-              body: JSON.stringify(body),
-            });
-            if (!res.ok) {
-              clearTimeout(timer);
-              if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
-              const errTxt = await res.text().catch(() => '');
-              let apiMsg = '';
-              try { apiMsg = JSON.parse(errTxt)?.error?.message || ''; } catch (e) { }
-              if (res.status === 400 && tryMinimal && /thinking|invalid argument/i.test(apiMsg)) {
-                tryMinimal = false;
-                continue;
-              }
-              if (res.status === 401 || res.status === 403 || /api[_\s-]*key|permission/i.test(apiMsg)) {
-                throw Object.assign(new Error('Gemini API key rejected — check your key at aistudio.google.com/api-keys'), { fatalKey: true });
-              }
-              if (res.status === 404 || res.status === 503) {
-                lastErr = new Error(apiMsg || `Model ${model} unavailable (HTTP ${res.status})`);
-                break;
-              }
-              if (res.status === 429) {
-                lastErr = Object.assign(new Error('Gemini rate limit reached — wait a few seconds and tap Start'), { rateLimit: true });
-                break;
-              }
-              throw new Error(apiMsg ? ('Gemini: ' + apiMsg.slice(0, 120)) : ('Gemini HTTP ' + res.status));
-            }
-            let full = '';
-            if (useStream && res.body && typeof res.body.getReader === 'function') {
-              const reader = res.body.getReader();
-              const dec = new TextDecoder();
-              let buf = '';
-              while (true) {
-                const { value, done } = await reader.read();
-                if (value) {
-                  buf += dec.decode(value, { stream: !done });
-                  let nl;
-                  while ((nl = buf.indexOf('\n')) >= 0) {
-                    const line = buf.slice(0, nl).trim();
-                    buf = buf.slice(nl + 1);
-                    if (!line.startsWith('data:')) continue;
-                    const payload = line.slice(5).trim();
-                    if (!payload || payload === '[DONE]') continue;
-                    try {
-                      const chunkTxt = extractGeminiText(JSON.parse(payload));
-                      if (chunkTxt) {
-                        full += chunkTxt;
-                        if (opts.onChunk) opts.onChunk(full);
-                      }
-                    } catch (e) { }
-                  }
+
+      /* Hedged race on top 2 models: if #1 doesn't reply headers within 2.2s, fire #2 in parallel */
+      if (opts.hedge !== false && models.length >= 2) {
+        const racerCtrls = [];
+        const abortLosers = keepCtrl => {
+          racerCtrls.forEach(c => { if (c !== keepCtrl) { try { c.abort(); } catch (e) { } } });
+        };
+        let hedgeTimer = null;
+        let resolved = false;
+        try {
+          winner = await new Promise((resolve, reject) => {
+            let pending = 0, failed = 0;
+            const launch = m => {
+              pending++;
+              const rCtrl = new AbortController();
+              racerCtrls.push(rCtrl);
+              const p = fetchGeminiOnce(m, key, parts, { ...opts, parentSignal: rCtrl.signal });
+              p.then(ok => {
+                if (resolved) {
+                  clearTimeout(ok.timer);
+                  tr.abortCtrls.delete(ok.ctrl);
+                  try { ok.ctrl.abort(); } catch (e) { }
+                  return;
                 }
-                if (done) break;
-              }
-              if (buf.trim().startsWith('data:')) {
-                try {
-                  const chunkTxt = extractGeminiText(JSON.parse(buf.trim().slice(5).trim()));
-                  if (chunkTxt) { full += chunkTxt; if (opts.onChunk) opts.onChunk(full); }
-                } catch (e) { }
-              }
-            } else if (useStream) {
-              const txt = await res.text();
-              for (const line of txt.split(/\r?\n/)) {
-                if (!line.trim().startsWith('data:')) continue;
-                try { full += extractGeminiText(JSON.parse(line.trim().slice(5).trim())); } catch (e) { }
-              }
-              if (full && opts.onChunk) opts.onChunk(full);
-            } else {
-              full = extractGeminiText(await res.json());
-              if (full && opts.onChunk) opts.onChunk(full);
-            }
-            clearTimeout(timer);
-            if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
-            return { raw: full, model };
-          } catch (err) {
-            clearTimeout(timer);
-            if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
-            if (err && err.name === 'AbortError') {
-              if (opts.trackAbort && !tr.active) throw Object.assign(new Error('Stopped'), { aborted: true });
-              lastErr = new Error('Translation timed out — check internet and try again');
-              break;
-            }
-            if (err && err.fatalKey) throw err;
-            lastErr = err;
+                resolved = true;
+                clearTimeout(hedgeTimer);
+                abortLosers(rCtrl);
+                resolve(ok);
+              }).catch(err => {
+                failed++;
+                if (err && (err.fatalKey || err.aborted)) {
+                  if (!resolved) { resolved = true; clearTimeout(hedgeTimer); abortLosers(null); reject(err); }
+                  return;
+                }
+                if (!err || !err.racedOut) lastErr = err;
+                /* If #1 failed fast before hedge fired, immediately start #2 */
+                if (!resolved && pending === 1) {
+                  clearTimeout(hedgeTimer);
+                  launch(models[1]);
+                } else if (!resolved && failed >= pending) {
+                  reject(lastErr || err);
+                }
+              });
+            };
+            launch(models[0]);
+            hedgeTimer = setTimeout(() => { if (!resolved && pending === 1) launch(models[1]); }, 2200);
+          });
+        } catch (err) {
+          clearTimeout(hedgeTimer);
+          abortLosers(null);
+          if (err && (err.fatalKey || err.aborted)) throw err;
+          lastErr = err;
+        }
+      }
+
+      /* Fallback to remaining models if hedged top-2 both failed (or hedge disabled) */
+      if (!winner) {
+        const rest = (opts.hedge !== false && models.length >= 2) ? models.slice(2) : models;
+        for (const m of rest) {
+          try {
+            winner = await fetchGeminiOnce(m, key, parts, opts);
             break;
+          } catch (err) {
+            if (err && (err.fatalKey || err.aborted)) throw err;
+            lastErr = err;
           }
         }
       }
-      throw lastErr || new Error('Gemini service unavailable — please try again');
+      if (!winner) throw lastErr || new Error('Gemini service busy — switch to ⚡ Instant (0.3s) or retry');
+
+      const { res, model, ctrl, timer } = winner;
+      try {
+        let full = '';
+        if (useStream && res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (value) {
+              buf += dec.decode(value, { stream: !done });
+              let nl;
+              while ((nl = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, nl).trim();
+                buf = buf.slice(nl + 1);
+                if (!line.startsWith('data:')) continue;
+                const payload = line.slice(5).trim();
+                if (!payload || payload === '[DONE]') continue;
+                try {
+                  const chunkTxt = extractGeminiText(JSON.parse(payload));
+                  if (chunkTxt) {
+                    full += chunkTxt;
+                    if (opts.onChunk) opts.onChunk(full);
+                  }
+                } catch (e) { }
+              }
+            }
+            if (done) break;
+          }
+          if (buf.trim().startsWith('data:')) {
+            try {
+              const chunkTxt = extractGeminiText(JSON.parse(buf.trim().slice(5).trim()));
+              if (chunkTxt) { full += chunkTxt; if (opts.onChunk) opts.onChunk(full); }
+            } catch (e) { }
+          }
+        } else if (useStream) {
+          const txt = await res.text();
+          for (const line of txt.split(/\r?\n/)) {
+            if (!line.trim().startsWith('data:')) continue;
+            try { full += extractGeminiText(JSON.parse(line.trim().slice(5).trim())); } catch (e) { }
+          }
+          if (full && opts.onChunk) opts.onChunk(full);
+        } else {
+          full = extractGeminiText(await res.json());
+          if (full && opts.onChunk) opts.onChunk(full);
+        }
+        clearTimeout(timer);
+        tr.abortCtrls.delete(ctrl);
+        return { raw: full, model };
+      } catch (err) {
+        clearTimeout(timer);
+        tr.abortCtrls.delete(ctrl);
+        if (err && err.name === 'AbortError' && opts.trackAbort && !tr.active) {
+          throw Object.assign(new Error('Stopped'), { aborted: true });
+        }
+        throw err;
+      }
     }
     async function verifyGeminiKey(rawKey) {
       const k = cleanGeminiKey(rawKey);
@@ -5516,14 +5645,15 @@
 
     function trStopAll(clearErr = false) {
       tr.active = false;
+      tr.turnSeq++;
       if (clearErr) tr.error = '';
       clearTimeout(tr.resumeTimer);
       clearTimeout(tr.speakGuardTimer);
       cancelAnimationFrame(tr.rafId);
       tr.rafId = 0;
-      if (tr.abortCtrl) {
-        try { tr.abortCtrl.abort(); } catch (e) { }
-        tr.abortCtrl = null;
+      if (tr.abortCtrls.size) {
+        tr.abortCtrls.forEach(c => { try { c.abort(); } catch (e) { } });
+        tr.abortCtrls.clear();
       }
       if (tr.recorder) {
         try {
@@ -5554,6 +5684,22 @@
       tr.interim = '';
       tr.hasSpeech = false;
       trSetPhase('idle');
+    }
+
+    function trCancelBusyAndListen() {
+      if (!tr.active) { trStartAuto(); return; }
+      tr.turnSeq++;
+      clearTimeout(tr.resumeTimer);
+      clearTimeout(tr.speakGuardTimer);
+      if (tr.abortCtrls.size) {
+        tr.abortCtrls.forEach(c => { try { c.abort(); } catch (e) { } });
+        tr.abortCtrls.clear();
+      }
+      try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch (e) { }
+      tr.interim = '';
+      tr.error = '';
+      if (tr.stream) trBeginAutoTurn();
+      else trStartAuto();
     }
 
     function trForceSendTurn() {
@@ -5678,7 +5824,7 @@
         if (rms > thresh) {
           tr.lastLoudAt = now;
           tr.speechMs += dt;
-          if (!tr.hasSpeech && tr.speechMs >= 110) {
+          if (!tr.hasSpeech && tr.speechMs >= 170) {
             tr.hasSpeech = true;
             trSetPhase('hearing');
           }
@@ -5707,6 +5853,7 @@
         return;
       }
       trSetMicTracks(false);
+      const mySeq = ++tr.turnSeq;
       tr.interim = '';
       trSetPhase('translating');
       const t0 = performance.now();
@@ -5716,12 +5863,12 @@
       try {
         const res = await callGeminiAudioTranslate(blob, mime, {
           onPartial: partial => {
-            if (!tr.active) return;
+            if (!tr.active || tr.turnSeq !== mySeq) return;
             tr.interim = partial;
             updateTrLiveUI();
           },
           onLine1: first => {
-            if (!tr.active || !first.tgtText) return;
+            if (!tr.active || tr.turnSeq !== mySeq || !first.tgtText) return;
             const ttfs = performance.now() - t0;
             tr.error = '';
             tr.interim = '';
@@ -5730,7 +5877,7 @@
             speakPromise = trSpeak(first.tgtText, first.tgtLang);
           },
         });
-        if (!tr.active) return;
+        if (!tr.active || tr.turnSeq !== mySeq) return;
         tr.interim = '';
         if (streamedTurn) {
           trUpdateTurn(streamedTurn.id, { srcText: res.srcText || '(voice)' });
@@ -5743,6 +5890,7 @@
           await trSpeak(res.tgtText, res.tgtLang);
         }
       } catch (err) {
+        if (tr.turnSeq !== mySeq) return;
         tr.interim = '';
         if (err && err.aborted) return;
         tr.error = err && err.message ? err.message : 'Translation error';
@@ -5837,11 +5985,12 @@
         const srcLang = tr.dualLang;
         const tgtLang = srcLang === 'zh-TW' ? 'vi-VN' : 'zh-TW';
         trSetPhase('translating');
+        const t0 = performance.now();
         try {
           const out = await translateFree(spoken, srcLang, tgtLang);
           if (!tr.active) return;
           tr.error = '';
-          trAddTurn(srcLang, spoken, tgtLang, out);
+          trAddTurn(srcLang, spoken, tgtLang, out, performance.now() - t0);
           trSetPhase('speaking', `Speaking ${trLangFlag(tgtLang)} ${trLangName(tgtLang)}…`);
           await trSpeak(out, tgtLang);
         } catch (err) {
@@ -5850,7 +5999,7 @@
         }
         if (!tr.active) return;
         if (tr.continuous) {
-          tr.resumeTimer = setTimeout(() => { if (tr.active) trBeginFreeTurn(); }, 350);
+          tr.resumeTimer = setTimeout(() => { if (tr.active) trBeginFreeTurn(); }, 180);
         } else {
           trStopAll();
         }
@@ -5881,7 +6030,7 @@
       const t0 = performance.now();
       try {
         let res;
-        if (getGeminiKey()) {
+        if (trUsingAuto()) {
           res = await callGeminiTextTranslate(text, dir, {
             onPartial: p => { tr.interim = p; updateTrLiveUI(); },
           });
@@ -5942,7 +6091,9 @@
 
     function renderTranslate(el) {
       const hasKey = !!getGeminiKey();
-      const speedLbl = tr.rate === 0.85 ? '0.85×' : tr.rate === 1.15 ? '1.15×' : '1×';
+      const canInstant = !!trSpeechRecClass();
+      const useAuto = trUsingAuto();
+      const speedLbl = (tr.rate === 1 ? '1' : String(tr.rate)) + '×';
       const pauseLbl = tr.pauseMs <= 650 ? '⚡ 0.6s' : '🐢 1.0s';
       let h = `<div class="tr-wrap">
         <div class="tr-top">
@@ -5951,14 +6102,14 @@
             <div class="tr-badges" style="margin-top:4px">
               <span class="cal-pill accent">🇹🇼 繁體中文 ↔ 🇻🇳 Tiếng Việt</span>
               <button type="button" class="tr-mode-btn ${hasKey ? 'auto' : ''}" data-action="tr-toggle-key" title="Configure free Gemini API key for 1-button Auto-Detect">
-                ${hasKey ? '⚡ Auto-Detect ON' : '⚡ Enable 1-Button Auto-Detect'}
+                ${hasKey ? '🔑 Gemini Key ON' : '⚡ Add Gemini Key'}
               </button>
             </div>
           </div>
           <div class="tr-ctrls">
-            ${hasKey ? `<button type="button" class="btn sm" data-action="tr-pause" title="Auto-send silence pause (0.6s fast vs 1.0s relaxed)">${pauseLbl}</button>` : ''}
+            ${useAuto ? `<button type="button" class="btn sm" data-action="tr-pause" title="Auto-send silence pause (0.6s fast vs 1.0s relaxed)">${pauseLbl}</button>` : ''}
             <button type="button" class="btn sm" data-action="tr-cont" title="Keep listening after speaking">${tr.continuous ? '🔁 Continuous' : '1️⃣ Single'}</button>
-            <button type="button" class="btn sm" data-action="tr-speed" title="Voice speed">${speedLbl}</button>
+            <button type="button" class="btn sm" data-action="tr-speed" title="Voice speed (0.85× to 1.4×)">${speedLbl}</button>
             <button type="button" class="btn sm" data-action="tr-mute" title="Toggle voice output">${tr.muted ? '🔇' : '🔊'}</button>
           </div>
         </div>`;
@@ -5986,9 +6137,13 @@
       }
 
       h += `<div class="tr-stage">
+        ${hasKey && canInstant ? `<div class="tr-eng-switch" role="tablist" aria-label="Translation speed mode">
+          <button type="button" class="${!useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="instant" title="Ultra-fast ~0.3s using live speech recognition">⚡ Instant (0.3s)</button>
+          <button type="button" class="${useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="auto" title="1-button automatic language detection via Gemini">🤖 Auto 1-Btn</button>
+        </div>` : ''}
         <div class="tr-status" id="trStatus"></div>`;
 
-      if (hasKey) {
+      if (useAuto) {
         h += `<div class="tr-mic-row">
           <button type="button" class="tr-mic" id="trMicBtn" data-action="tr-start">
             <span class="m-ico">🎙️</span><span class="m-lbl">Start</span>
@@ -5996,7 +6151,7 @@
           <button type="button" class="tr-stop" id="trStopBtn" data-action="tr-stop" ${tr.active ? '' : 'hidden'}>⏹ Stop</button>
         </div>
         <div class="tr-interim" id="trInterim">${esc(tr.interim)}</div>
-        <div class="hint" style="margin-top:-4px">Pause ~${(tr.pauseMs / 1000).toFixed(1)} s after speaking, or tap the pulsing mic to send immediately on noisy streets.</div>`;
+        <div class="hint" style="margin-top:-4px">Pause ~${(tr.pauseMs / 1000).toFixed(1)} s after speaking, or tap mic to send / cancel immediately.</div>`;
       } else {
         h += `<div class="tr-dual">
           <button type="button" class="tr-lang-btn ${tr.active && tr.dualLang === 'zh-TW' ? 'on' : ''}" data-action="tr-dual-start" data-lang="zh-TW">
@@ -6472,7 +6627,18 @@
           trUnlockAudio(true);
           if (!tr.active) trStartAuto();
           else if (tr.phase === 'hearing' || tr.phase === 'listening') trForceSendTurn();
+          else if (tr.phase === 'translating' || tr.phase === 'speaking') trCancelBusyAndListen();
           break;
+        case 'tr-engine': {
+          const eng = a.dataset.engine === 'instant' ? 'instant' : 'auto';
+          if (tr.engine !== eng) {
+            trStopAll(true);
+            tr.engine = eng;
+            trSavePref();
+            renderTranslate($('#view-translate'));
+            toast(eng === 'instant' ? '⚡ Instant mode (~0.3s)' : '🤖 1-Button Auto-Detect mode', 1600);
+          }
+          break; }
         case 'tr-stop':
           trStopAll(true);
           break;
@@ -6514,12 +6680,13 @@
           if (tr.muted) { try { speechSynthesis.cancel(); } catch (e) { } }
           renderTranslate($('#view-translate'));
           break;
-        case 'tr-speed':
-          tr.rate = tr.rate === 1.0 ? 0.85 : tr.rate === 0.85 ? 1.15 : 1.0;
+        case 'tr-speed': {
+          const idx = TR_RATES.indexOf(tr.rate);
+          tr.rate = TR_RATES[(idx + 1) % TR_RATES.length];
           trSavePref();
           renderTranslate($('#view-translate'));
           toast('Voice speed: ' + tr.rate + '×', 1400);
-          break;
+          break; }
         case 'tr-pause':
           tr.pauseMs = tr.pauseMs <= 650 ? 1000 : 600;
           trSavePref();
