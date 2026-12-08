@@ -3345,7 +3345,7 @@
        Model
        ========================================================= */
     const STORE_KEY = 'vn-trip-planner-2026-v1';
-    const APP_BUILD = 'v14';
+    const APP_BUILD = 'v15';
     const TYPES = {
       flight: { icon: '✈️', label: 'Flight', cat: 'transport', move: true, color: '#2563eb', dash: '8 8' },
       bus: { icon: '🚌', label: 'Bus', cat: 'transport', move: true, color: '#0891b2' },
@@ -5064,8 +5064,10 @@
     const TR_HIST_STORE = STORE_KEY + '-tr-hist';
     const TR_PREF_STORE = STORE_KEY + '-tr-pref';
     const TR_RATES = [0.85, 1.0, 1.15, 1.25, 1.4];
+    const GEMINI_LIVE_MODEL = 'models/gemini-3.1-flash-live-preview';
     const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'];
     const trModelCooldown = {};
+    const TR_LIVE_SYS = 'You are a simultaneous voice interpreter strictly between Taiwan Mandarin (zh-TW, Traditional Chinese) and Vietnamese (vi-VN). When you hear Chinese or Mandarin, speak ONLY the complete natural Vietnamese translation. When you hear Vietnamese, speak ONLY the complete natural Taiwan Mandarin translation. Never explain, never answer questions yourself, never repeat the original language, and NEVER leave any foreign word untranslated.';
     const TR_AUDIO_SYS = 'Live interpreter between Taiwan Mandarin (zh-TW, Traditional Chinese) and Vietnamese (vi-VN). Translate EVERY word completely into natural target language — NEVER leave source-language words untranslated. Output ONLY 2 lines:\nLine 1: <VI or TW>|<complete natural translation>\nLine 2: <accurate transcript of what was spoken>\nIf silence/noise/unintelligible, output EMPTY.';
     function cleanGeminiKey(k) { return String(k || '').replace(/^['"\s]+|['"\s]+$/g, '').trim(); }
     function getGeminiKey() { try { return cleanGeminiKey(localStorage.getItem(GEMINI_KEY_STORE) || ''); } catch (e) { return ''; } }
@@ -5080,13 +5082,14 @@
       try { return JSON.parse(localStorage.getItem(TR_PREF_STORE) || '{}') || {}; } catch (e) { return {}; }
     })();
     function trSavePref() {
-      try { localStorage.setItem(TR_PREF_STORE, JSON.stringify({ rate: tr.rate, pauseMs: tr.pauseMs, engine: tr.engine })); } catch (e) { }
+      try { localStorage.setItem(TR_PREF_STORE, JSON.stringify({ rate: tr.rate, pauseMs: tr.pauseMs, engine: tr.engine, autoFlip: tr.autoFlip })); } catch (e) { }
     }
     const tr = {
       active: false,
       phase: 'idle', // idle | listening | hearing | translating | speaking
       dualLang: 'zh-TW',
-      engine: trPref.engine === 'instant' ? 'instant' : 'auto', // auto (1-Btn Gemini) | instant (2-Btn 0.3s)
+      engine: trPref.engine === 'instant' ? 'instant' : 'auto', // auto (Live 1-Btn Gemini) | instant (2-Btn 0.3s + Auto-Flip)
+      autoFlip: trPref.autoFlip !== false,
       continuous: true,
       muted: false,
       rate: TR_RATES.includes(trPref.rate) ? trPref.rate : 1.15,
@@ -5125,6 +5128,22 @@
       resumeTimer: null,
       speakGuardTimer: null,
       voicesReady: false,
+      /* Gemini Live WebSocket real-time streaming state */
+      ws: null,
+      liveMode: false,
+      liveReady: false,
+      liveMuteSend: false,
+      liveProc: null,
+      liveGain: null,
+      liveNodes: new Set(),
+      livePlayAt: 0,
+      liveInText: '',
+      liveOutText: '',
+      liveLastSpeechAt: 0,
+      liveTurnLatency: 0,
+      liveHadOutput: false,
+      liveSetupTimer: null,
+      liveResumeTimer: null,
     };
     function trUsingAuto() { return !!getGeminiKey() && (tr.engine !== 'instant' || !trSpeechRecClass()); }
     if (typeof speechSynthesis !== 'undefined') {
@@ -5643,6 +5662,100 @@
       return out2;
     }
 
+    function trStopLiveAudio() {
+      tr.liveNodes.forEach(n => { try { n.stop(); } catch (e) { } try { n.disconnect(); } catch (e) { } });
+      tr.liveNodes.clear();
+      tr.livePlayAt = 0;
+    }
+    function trCloseLiveWs() {
+      clearTimeout(tr.liveSetupTimer);
+      clearTimeout(tr.liveResumeTimer);
+      tr.liveReady = false;
+      tr.liveMode = false;
+      tr.liveMuteSend = false;
+      tr.liveInText = '';
+      tr.liveOutText = '';
+      tr.liveHadOutput = false;
+      tr.liveLastSpeechAt = 0;
+      tr.liveTurnLatency = 0;
+      if (tr.ws) {
+        try {
+          tr.ws.onopen = null;
+          tr.ws.onmessage = null;
+          tr.ws.onerror = null;
+          tr.ws.onclose = null;
+          if (tr.ws.readyState === WebSocket.OPEN || tr.ws.readyState === WebSocket.CONNECTING) tr.ws.close();
+        } catch (e) { }
+        tr.ws = null;
+      }
+      if (tr.liveProc) {
+        try { tr.liveProc.onaudioprocess = null; tr.liveProc.disconnect(); } catch (e) { }
+        tr.liveProc = null;
+      }
+      if (tr.liveGain) {
+        try { tr.liveGain.disconnect(); } catch (e) { }
+        tr.liveGain = null;
+      }
+      trStopLiveAudio();
+    }
+    function trFloatToPcm16Base64(float32, inRate) {
+      const targetRate = 16000;
+      let outLen, pcm;
+      if (inRate === targetRate) {
+        outLen = float32.length;
+        pcm = new Int16Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+          const s = Math.max(-1, Math.min(1, float32[i]));
+          pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+      } else {
+        const ratio = inRate / targetRate;
+        outLen = Math.max(1, Math.floor(float32.length / ratio));
+        pcm = new Int16Array(outLen);
+        let offset = 0;
+        for (let i = 0; i < outLen; i++) {
+          const next = Math.min(float32.length, Math.round((i + 1) * ratio));
+          let sum = 0, cnt = 0;
+          for (let j = offset; j < next; j++) { sum += float32[j]; cnt++; }
+          const s = Math.max(-1, Math.min(1, cnt ? sum / cnt : 0));
+          pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+          offset = next;
+        }
+      }
+      const bytes = new Uint8Array(pcm.buffer);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(bin);
+    }
+    function trPlayLivePcm(b64) {
+      if (tr.muted || !b64 || !tr.audioCtx) return;
+      try {
+        if (tr.audioCtx.state === 'suspended') tr.audioCtx.resume().catch(() => { });
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const samples = Math.floor(bytes.length / 2);
+        if (samples < 1) return;
+        const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const buf = tr.audioCtx.createBuffer(1, samples, 24000);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < samples; i++) ch[i] = dv.getInt16(i * 2, true) / 32768;
+        const src = tr.audioCtx.createBufferSource();
+        src.buffer = buf;
+        const rate = tr.rate || 1.0;
+        src.playbackRate.value = rate;
+        src.connect(tr.audioCtx.destination);
+        const now = tr.audioCtx.currentTime;
+        const startAt = Math.max(now + 0.015, tr.livePlayAt || 0);
+        src.start(startAt);
+        tr.livePlayAt = startAt + (buf.duration / rate);
+        tr.liveNodes.add(src);
+        src.onended = () => { tr.liveNodes.delete(src); };
+      } catch (e) { }
+    }
+
     function trStopAll(clearErr = false) {
       tr.active = false;
       tr.turnSeq++;
@@ -5651,6 +5764,7 @@
       clearTimeout(tr.speakGuardTimer);
       cancelAnimationFrame(tr.rafId);
       tr.rafId = 0;
+      trCloseLiveWs();
       if (tr.abortCtrls.size) {
         tr.abortCtrls.forEach(c => { try { c.abort(); } catch (e) { } });
         tr.abortCtrls.clear();
@@ -5691,6 +5805,20 @@
       tr.turnSeq++;
       clearTimeout(tr.resumeTimer);
       clearTimeout(tr.speakGuardTimer);
+      clearTimeout(tr.liveResumeTimer);
+      if (tr.liveMode && tr.ws && tr.ws.readyState === WebSocket.OPEN && tr.liveReady) {
+        trStopLiveAudio();
+        tr.liveMuteSend = false;
+        tr.liveInText = '';
+        tr.liveOutText = '';
+        tr.liveHadOutput = false;
+        tr.liveLastSpeechAt = 0;
+        tr.liveTurnLatency = 0;
+        tr.interim = '';
+        tr.error = '';
+        trSetPhase('listening', 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN');
+        return;
+      }
       if (tr.abortCtrls.size) {
         tr.abortCtrls.forEach(c => { try { c.abort(); } catch (e) { } });
         tr.abortCtrls.clear();
@@ -5704,7 +5832,12 @@
 
     function trForceSendTurn() {
       if (!tr.active) return;
-      if (tr.recorder && tr.recorder.state === 'recording') {
+      if (tr.liveMode && tr.ws && tr.ws.readyState === WebSocket.OPEN && tr.liveReady) {
+        tr.liveMuteSend = true;
+        tr.liveLastSpeechAt = performance.now();
+        try { tr.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) { }
+        trSetPhase('translating');
+      } else if (tr.recorder && tr.recorder.state === 'recording') {
         cancelAnimationFrame(tr.rafId);
         tr.hasSpeech = true;
         try { tr.recorder.stop(); } catch (e) { }
@@ -5719,11 +5852,6 @@
         tr.error = window.isSecureContext === false
           ? 'Microphone requires HTTPS — open the https:// app link (not plain http://).'
           : 'Microphone not available in this browser.';
-        updateTrLiveUI();
-        return;
-      }
-      if (typeof MediaRecorder === 'undefined') {
-        tr.error = 'Audio recording is not supported in this browser — open in Chrome or Safari, or use the text bar below.';
         updateTrLiveUI();
         return;
       }
@@ -5748,12 +5876,222 @@
         tr.analyser = tr.audioCtx.createAnalyser();
         tr.analyser.fftSize = 1024;
         tr.sourceNode.connect(tr.analyser);
-        trBeginAutoTurn();
+        /* Try real-time Gemini Live WebSocket first (~0.7s latency); fall back seamlessly to HTTP SSE if blocked */
+        if (typeof WebSocket !== 'undefined' && typeof tr.audioCtx.createScriptProcessor === 'function') {
+          trStartLiveSession();
+        } else {
+          trStartHttpFallback();
+        }
       } catch (err) {
         trStopAll();
         tr.error = 'Mic permission denied or unavailable: ' + (err && err.message ? err.message : 'check browser settings');
         updateTrLiveUI();
       }
+    }
+
+    function trStartHttpFallback(reasonMsg) {
+      trCloseLiveWs();
+      if (!tr.active || !tr.stream) return;
+      if (typeof MediaRecorder === 'undefined') {
+        trStopAll();
+        tr.error = reasonMsg || 'Audio recording is not supported in this browser — use Instant mode or the text bar below.';
+        updateTrLiveUI();
+        return;
+      }
+      if (reasonMsg) toast(reasonMsg, 2600);
+      trBeginAutoTurn();
+    }
+
+    function trStartLiveSession() {
+      const key = getGeminiKey();
+      if (!key || !tr.active || !tr.stream || !tr.audioCtx) { trStartHttpFallback(); return; }
+      trCloseLiveWs();
+      tr.liveMode = true;
+      tr.liveMuteSend = true;
+      trSetPhase('listening', 'Connecting Live AI…');
+
+      const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(key)}`;
+      let ws;
+      try { ws = new WebSocket(wsUrl); } catch (e) { trStartHttpFallback(); return; }
+      tr.ws = ws;
+      let fellBack = false;
+      const fallbackNow = msg => {
+        if (fellBack || !tr.active) return;
+        fellBack = true;
+        trStartHttpFallback(msg);
+      };
+
+      tr.liveSetupTimer = setTimeout(() => {
+        if (!tr.liveReady && tr.active) fallbackNow('Live stream slow — switched to standard Auto mode');
+      }, 5000);
+
+      ws.onopen = () => {
+        if (!tr.active || tr.ws !== ws) return;
+        try {
+          ws.send(JSON.stringify({
+            setup: {
+              model: GEMINI_LIVE_MODEL,
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                thinkingConfig: { thinkingLevel: 'MINIMAL' },
+              },
+              systemInstruction: { parts: [{ text: TR_LIVE_SYS }] },
+              realtimeInputConfig: {
+                automaticActivityDetection: {
+                  disabled: false,
+                  silenceDurationMs: tr.pauseMs <= 650 ? 500 : 950,
+                },
+              },
+              outputAudioTranscription: {},
+              inputAudioTranscription: {},
+            },
+          }));
+        } catch (e) { fallbackNow(); }
+      };
+
+      ws.onmessage = async ev => {
+        if (!tr.active || tr.ws !== ws) return;
+        let data;
+        try {
+          const raw = typeof ev.data === 'string' ? ev.data : (ev.data && typeof ev.data.text === 'function' ? await ev.data.text() : '');
+          if (!raw) return;
+          data = JSON.parse(raw);
+        } catch (e) { return; }
+
+        if (data.setupComplete) {
+          clearTimeout(tr.liveSetupTimer);
+          tr.liveReady = true;
+          tr.liveMuteSend = false;
+          tr.livePlayAt = 0;
+          /* Wire live 16kHz PCM audio streaming from mic -> WebSocket */
+          try {
+            tr.liveProc = tr.audioCtx.createScriptProcessor(2048, 1, 1);
+            tr.liveGain = tr.audioCtx.createGain();
+            tr.liveGain.gain.value = 0;
+            tr.sourceNode.connect(tr.liveProc);
+            tr.liveProc.connect(tr.liveGain);
+            tr.liveGain.connect(tr.audioCtx.destination);
+            tr.liveProc.onaudioprocess = aev => {
+              if (!tr.active || !tr.liveReady || tr.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+              const inp = aev.inputBuffer.getChannelData(0);
+              if (tr.liveMuteSend) {
+                const mic = $('#trMicBtn');
+                if (mic) mic.style.setProperty('--lvl', '0');
+                return;
+              }
+              let sum = 0;
+              for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
+              const rms = Math.sqrt(sum / inp.length);
+              const mic = $('#trMicBtn');
+              if (mic) mic.style.setProperty('--lvl', Math.min(1, rms * 7).toFixed(2));
+              if (rms > 0.025) {
+                tr.liveLastSpeechAt = performance.now();
+                if (tr.phase === 'listening') trSetPhase('hearing', 'Hearing live… pause to translate');
+              }
+              try {
+                const b64 = trFloatToPcm16Base64(inp, tr.audioCtx.sampleRate);
+                ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } } }));
+              } catch (e) { }
+            };
+          } catch (e) {
+            fallbackNow();
+            return;
+          }
+          trSetPhase('listening', 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN');
+          return;
+        }
+
+        const sc = data.serverContent;
+        if (!sc) return;
+
+        if (sc.inputTranscription && sc.inputTranscription.text) {
+          tr.liveInText += sc.inputTranscription.text;
+        }
+        if (sc.outputTranscription && sc.outputTranscription.text) {
+          tr.liveOutText += sc.outputTranscription.text;
+          tr.interim = tr.liveOutText.trim();
+          if (!tr.liveHadOutput) {
+            tr.liveHadOutput = true;
+            tr.liveMuteSend = true;
+            tr.liveTurnLatency = tr.liveLastSpeechAt ? Math.max(150, Math.min(9900, performance.now() - tr.liveLastSpeechAt)) : 0;
+            trSetPhase('speaking', 'Speaking live translation…');
+          } else {
+            updateTrLiveUI();
+          }
+        }
+        const parts = sc.modelTurn && sc.modelTurn.parts;
+        if (Array.isArray(parts)) {
+          for (const p of parts) {
+            if (p && p.inlineData && p.inlineData.data) {
+              if (!tr.liveHadOutput) {
+                tr.liveHadOutput = true;
+                tr.liveMuteSend = true;
+                tr.liveTurnLatency = tr.liveLastSpeechAt ? Math.max(150, Math.min(9900, performance.now() - tr.liveLastSpeechAt)) : 0;
+                trSetPhase('speaking', 'Speaking live translation…');
+              }
+              trPlayLivePcm(p.inlineData.data);
+            }
+          }
+        }
+        if (sc.turnComplete) {
+          const outText = tr.liveOutText.trim();
+          const inText = tr.liveInText.trim();
+          const ms = tr.liveTurnLatency || 0;
+          tr.liveInText = '';
+          tr.liveOutText = '';
+          tr.liveHadOutput = false;
+          tr.liveTurnLatency = 0;
+          tr.interim = '';
+          if (outText) {
+            const tgtLang = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(outText) ? 'zh-TW' : 'vi-VN';
+            const srcLang = tgtLang === 'zh-TW' ? 'vi-VN' : 'zh-TW';
+            tr.error = '';
+            trAddTurn(srcLang, inText || '(live voice)', tgtLang, outText, ms);
+          }
+          const remMs = (tr.audioCtx && !tr.muted && tr.livePlayAt > tr.audioCtx.currentTime)
+            ? Math.ceil((tr.livePlayAt - tr.audioCtx.currentTime) * 1000)
+            : 0;
+          clearTimeout(tr.liveResumeTimer);
+          tr.liveResumeTimer = setTimeout(() => {
+            if (!tr.active || tr.ws !== ws) return;
+            if (tr.continuous) {
+              tr.liveMuteSend = false;
+              tr.liveLastSpeechAt = 0;
+              trSetPhase('listening', 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN');
+            } else {
+              trStopAll();
+            }
+          }, remMs + 240);
+        }
+      };
+
+      ws.onerror = () => {
+        if (!tr.liveReady) fallbackNow('Live stream unavailable — using standard Auto mode');
+      };
+
+      ws.onclose = ev => {
+        if (!tr.active || tr.ws !== ws) return;
+        clearTimeout(tr.liveSetupTimer);
+        if (!tr.liveReady) {
+          const reason = (ev && ev.reason) || '';
+          if (/api[_\s-]*key|permission|invalid/i.test(reason) || ev.code === 1008) {
+            trStopAll(false);
+            tr.error = 'Gemini API key rejected — check your key at aistudio.google.com/api-keys';
+            tr.keyOpen = true;
+            renderTranslate($('#view-translate'));
+            return;
+          }
+          fallbackNow('Live stream unavailable — using standard Auto mode');
+          return;
+        }
+        /* Session timed out (~10 min Google Live limit) or dropped mid-conversation -> reconnect seamlessly */
+        if (tr.continuous) {
+          tr.liveReady = false;
+          tr.resumeTimer = setTimeout(() => { if (tr.active) trStartLiveSession(); }, 300);
+        } else {
+          trStopAll();
+        }
+      };
     }
 
     function trBeginAutoTurn() {
@@ -5999,6 +6337,10 @@
         }
         if (!tr.active) return;
         if (tr.continuous) {
+          if (tr.autoFlip) {
+            tr.dualLang = tr.dualLang === 'zh-TW' ? 'vi-VN' : 'zh-TW';
+            updateTrLiveUI();
+          }
           tr.resumeTimer = setTimeout(() => { if (tr.active) trBeginFreeTurn(); }, 180);
         } else {
           trStopAll();
@@ -6107,7 +6449,9 @@
             </div>
           </div>
           <div class="tr-ctrls">
-            ${useAuto ? `<button type="button" class="btn sm" data-action="tr-pause" title="Auto-send silence pause (0.6s fast vs 1.0s relaxed)">${pauseLbl}</button>` : ''}
+            ${useAuto
+              ? `<button type="button" class="btn sm" data-action="tr-pause" title="Auto-send silence pause (0.6s fast vs 1.0s relaxed)">${pauseLbl}</button>`
+              : `<button type="button" class="btn sm" data-action="tr-autoflip" title="Automatically alternate 🇹🇼 ↔ 🇻🇳 after each reply">${tr.autoFlip ? '🔄 Auto-Flip' : '🔒 Lock Lang'}</button>`}
             <button type="button" class="btn sm" data-action="tr-cont" title="Keep listening after speaking">${tr.continuous ? '🔁 Continuous' : '1️⃣ Single'}</button>
             <button type="button" class="btn sm" data-action="tr-speed" title="Voice speed (0.85× to 1.4×)">${speedLbl}</button>
             <button type="button" class="btn sm" data-action="tr-mute" title="Toggle voice output">${tr.muted ? '🔇' : '🔊'}</button>
@@ -6138,8 +6482,8 @@
 
       h += `<div class="tr-stage">
         ${hasKey && canInstant ? `<div class="tr-eng-switch" role="tablist" aria-label="Translation speed mode">
-          <button type="button" class="${!useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="instant" title="Ultra-fast ~0.3s using live speech recognition">⚡ Instant (0.3s)</button>
-          <button type="button" class="${useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="auto" title="1-button automatic language detection via Gemini">🤖 Auto 1-Btn</button>
+          <button type="button" class="${!useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="instant" title="Ultra-fast ~0.3s with Auto-Flip 🇹🇼↔🇻🇳">⚡ Instant (0.3s)</button>
+          <button type="button" class="${useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="auto" title="Real-time WebSocket 1-button auto-detect via Gemini Live (~0.7s)">🎙️ Live Auto (0.7s)</button>
         </div>` : ''}
         <div class="tr-status" id="trStatus"></div>`;
 
@@ -6151,7 +6495,7 @@
           <button type="button" class="tr-stop" id="trStopBtn" data-action="tr-stop" ${tr.active ? '' : 'hidden'}>⏹ Stop</button>
         </div>
         <div class="tr-interim" id="trInterim">${esc(tr.interim)}</div>
-        <div class="hint" style="margin-top:-4px">Pause ~${(tr.pauseMs / 1000).toFixed(1)} s after speaking, or tap mic to send / cancel immediately.</div>`;
+        <div class="hint" style="margin-top:-4px">Streams audio live — pause ~${(tr.pauseMs / 1000).toFixed(1)} s or tap mic to send / interrupt immediately.</div>`;
       } else {
         h += `<div class="tr-dual">
           <button type="button" class="tr-lang-btn ${tr.active && tr.dualLang === 'zh-TW' ? 'on' : ''}" data-action="tr-dual-start" data-lang="zh-TW">
@@ -6166,6 +6510,7 @@
           </button>
         </div>
         <div class="tr-interim" id="trInterim">${esc(tr.interim)}</div>
+        <div class="hint" style="margin-top:-4px">${tr.autoFlip ? '🔄 Auto-Flip ON — speaks reply then automatically listens for the other language.' : '🔒 Locked to chosen language — tap 🔄 Auto-Flip to alternate automatically.'}</div>
         <button type="button" class="tr-stop" id="trStopBtn" data-action="tr-stop" ${tr.active ? '' : 'hidden'}>⏹ Stop listening</button>`;
       }
 
@@ -6677,8 +7022,17 @@
           break;
         case 'tr-mute':
           tr.muted = !tr.muted;
-          if (tr.muted) { try { speechSynthesis.cancel(); } catch (e) { } }
+          if (tr.muted) {
+            try { speechSynthesis.cancel(); } catch (e) { }
+            trStopLiveAudio();
+          }
           renderTranslate($('#view-translate'));
+          break;
+        case 'tr-autoflip':
+          tr.autoFlip = !tr.autoFlip;
+          trSavePref();
+          renderTranslate($('#view-translate'));
+          toast(tr.autoFlip ? '🔄 Auto-Flip ON (🇹🇼 ↔ 🇻🇳)' : '🔒 Language locked until you tap the other button', 1800);
           break;
         case 'tr-speed': {
           const idx = TR_RATES.indexOf(tr.rate);
@@ -6690,6 +7044,7 @@
         case 'tr-pause':
           tr.pauseMs = tr.pauseMs <= 650 ? 1000 : 600;
           trSavePref();
+          if (tr.active && tr.liveMode) trStartLiveSession();
           renderTranslate($('#view-translate'));
           toast(tr.pauseMs <= 650 ? 'Fast pause: 0.6s ⚡' : 'Relaxed pause: 1.0s 🐢', 1400);
           break;
