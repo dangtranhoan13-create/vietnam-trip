@@ -13,6 +13,8 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="dns-prefetch" href="https://generativelanguage.googleapis.com">
+  <link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -3314,7 +3316,7 @@
        Model
        ========================================================= */
     const STORE_KEY = 'vn-trip-planner-2026-v1';
-    const APP_BUILD = 'v12';
+    const APP_BUILD = 'v13';
     const TYPES = {
       flight: { icon: '✈️', label: 'Flight', cat: 'transport', move: true, color: '#2563eb', dash: '8 8' },
       bus: { icon: '🚌', label: 'Bus', cat: 'transport', move: true, color: '#0891b2' },
@@ -5031,7 +5033,9 @@
     /* ---------- live voice translate (zh-TW <-> vi-VN, Android + iPhone) ---------- */
     const GEMINI_KEY_STORE = 'vn-trip-planner-gemini-key';
     const TR_HIST_STORE = STORE_KEY + '-tr-hist';
-    const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
+    const TR_PREF_STORE = STORE_KEY + '-tr-pref';
+    const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'];
+    const TR_AUDIO_SYS = 'Live interpreter between Taiwan Mandarin (zh-TW, Traditional Chinese) and Vietnamese (vi-VN). Detect spoken language and output ONLY 2 lines:\nLine 1: <VI or TW>|<natural translation into the other language>\nLine 2: <accurate transcript of what was spoken>\nIf silence/noise/unintelligible, output EMPTY.';
     function cleanGeminiKey(k) { return String(k || '').replace(/^['"\s]+|['"\s]+$/g, '').trim(); }
     function getGeminiKey() { try { return cleanGeminiKey(localStorage.getItem(GEMINI_KEY_STORE) || ''); } catch (e) { return ''; } }
     function setGeminiKey(k) {
@@ -5041,13 +5045,20 @@
         else localStorage.removeItem(GEMINI_KEY_STORE);
       } catch (e) { }
     }
+    const trPref = (() => {
+      try { return JSON.parse(localStorage.getItem(TR_PREF_STORE) || '{}') || {}; } catch (e) { return {}; }
+    })();
+    function trSavePref() {
+      try { localStorage.setItem(TR_PREF_STORE, JSON.stringify({ rate: tr.rate, pauseMs: tr.pauseMs })); } catch (e) { }
+    }
     const tr = {
       active: false,
       phase: 'idle', // idle | listening | hearing | translating | speaking
       dualLang: 'zh-TW',
       continuous: true,
       muted: false,
-      rate: 1.0,
+      rate: [0.85, 1.0, 1.15].includes(trPref.rate) ? trPref.rate : 1.0,
+      pauseMs: trPref.pauseMs === 1000 ? 1000 : 600,
       keyOpen: false,
       keyReveal: false,
       keyTesting: false,
@@ -5204,7 +5215,7 @@
         b.classList.toggle('on', tr.active && !getGeminiKey() && b.dataset.lang === tr.dualLang);
       });
     }
-    function trAddTurn(srcLang, srcText, tgtLang, tgtText) {
+    function trAddTurn(srcLang, srcText, tgtLang, tgtText, ms) {
       const turn = {
         id: 'tr' + uid(),
         srcLang,
@@ -5212,15 +5223,32 @@
         srcText: (srcText || '').trim(),
         tgtText: (tgtText || '').trim(),
         time: trNowLabel(),
+        ms: ms > 0 ? Math.round(ms) : 0,
       };
-      if (!turn.srcText || !turn.tgtText) return null;
+      if (!turn.tgtText) return null;
       tr.history.unshift(turn);
       if (tr.history.length > 30) tr.history = tr.history.slice(0, 30);
       trSaveHist();
       renderTrFeed();
       return turn;
     }
-    function blobToBase64(blob) {
+    function trUpdateTurn(turnId, patch) {
+      const t = tr.history.find(x => x.id === turnId);
+      if (!t) return;
+      Object.assign(t, patch);
+      trSaveHist();
+      renderTrFeed();
+    }
+    async function blobToBase64(blob) {
+      if (blob && typeof blob.arrayBuffer === 'function') {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let bin = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(bin);
+      }
       return new Promise((res, rej) => {
         const r = new FileReader();
         r.onload = () => {
@@ -5232,20 +5260,39 @@
         r.readAsDataURL(blob);
       });
     }
-    function parseGeminiJson(raw) {
-      const s = String(raw || '').replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
-      if (!s) return {};
-      try { return JSON.parse(s); } catch (e) { }
-      const m = s.match(/\{[\s\S]*\}/);
+    function parseTrLine1(line) {
+      const s = String(line || '').replace(/^```[a-z]*\s*/i, '').trim();
+      if (!s || /^EMPTY\b/i.test(s)) return null;
+      const m = s.match(/^(VI|TW|vi-VN|zh-TW)\s*[:|｜]\s*(.+)$/i);
       if (m) {
-        try { return JSON.parse(m[0]); } catch (e) { }
+        const isVi = /^vi/i.test(m[1]);
+        return {
+          tgtLang: isVi ? 'vi-VN' : 'zh-TW',
+          srcLang: isVi ? 'zh-TW' : 'vi-VN',
+          tgtText: m[2].replace(/^["']|["']$/g, '').trim(),
+        };
       }
-      throw new Error('Could not read translation response — please try speaking again');
+      const isZh = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(s);
+      return { tgtLang: isZh ? 'zh-TW' : 'vi-VN', srcLang: isZh ? 'vi-VN' : 'zh-TW', tgtText: s };
     }
-    async function geminiGenerate(parts, opts = {}) {
+    function parseTrTwoLines(raw) {
+      const cleaned = String(raw || '').replace(/^```[a-z]*\s*/i, '').replace(/```$/i, '').trim();
+      if (!cleaned || /^EMPTY\b/i.test(cleaned)) return { srcLang: 'zh-TW', srcText: '', tgtLang: 'vi-VN', tgtText: '' };
+      const lines = cleaned.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const first = parseTrLine1(lines[0] || '');
+      if (!first || !first.tgtText) return { srcLang: 'zh-TW', srcText: '', tgtLang: 'vi-VN', tgtText: '' };
+      const srcLine = (lines[1] || '').replace(/^(TW|VI|zh-TW|vi-VN|src|transcript)\s*[:|｜]\s*/i, '').trim();
+      return { srcLang: first.srcLang, srcText: srcLine, tgtLang: first.tgtLang, tgtText: first.tgtText };
+    }
+    function extractGeminiText(data) {
+      const outParts = data?.candidates?.[0]?.content?.parts || [];
+      return outParts.filter(p => p && typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
+    }
+    async function geminiStream(parts, opts = {}) {
       const key = cleanGeminiKey(opts.keyOverride !== undefined ? opts.keyOverride : getGeminiKey());
       if (!key) throw Object.assign(new Error('Missing Gemini API key'), { fatalKey: true });
-      const timeoutMs = opts.timeoutMs || 20000;
+      const timeoutMs = opts.timeoutMs || 10000;
+      const useStream = opts.stream !== false;
       let lastErr = null;
       for (const model of GEMINI_MODELS) {
         let tryMinimal = true;
@@ -5254,20 +5301,21 @@
           if (opts.trackAbort) tr.abortCtrl = ctrl;
           const timer = setTimeout(() => ctrl.abort(), timeoutMs);
           try {
-            const genCfg = { responseMimeType: 'application/json', temperature: 0.1 };
-            if (tryMinimal) genCfg.thinkingConfig = { thinkingLevel: 'minimal' };
-            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+            const genCfg = { temperature: 0.1, maxOutputTokens: opts.maxOutputTokens || 160 };
+            if (opts.json) genCfg.responseMimeType = 'application/json';
+            if (tryMinimal) genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+            const body = { contents: [{ role: 'user', parts }], generationConfig: genCfg };
+            if (opts.system) body.systemInstruction = { parts: [{ text: opts.system }] };
+            const endpoint = useStream ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${endpoint}key=${encodeURIComponent(key)}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               signal: ctrl.signal,
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts }],
-                generationConfig: genCfg,
-              }),
+              body: JSON.stringify(body),
             });
-            clearTimeout(timer);
-            if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
             if (!res.ok) {
+              clearTimeout(timer);
+              if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
               const errTxt = await res.text().catch(() => '');
               let apiMsg = '';
               try { apiMsg = JSON.parse(errTxt)?.error?.message || ''; } catch (e) { }
@@ -5276,7 +5324,7 @@
                 continue;
               }
               if (res.status === 401 || res.status === 403 || /api[_\s-]*key|permission/i.test(apiMsg)) {
-                throw Object.assign(new Error('Gemini API key rejected — check your key at aistudio.google.com/apikey'), { fatalKey: true });
+                throw Object.assign(new Error('Gemini API key rejected — check your key at aistudio.google.com/api-keys'), { fatalKey: true });
               }
               if (res.status === 404 || res.status === 503) {
                 lastErr = new Error(apiMsg || `Model ${model} unavailable (HTTP ${res.status})`);
@@ -5288,16 +5336,60 @@
               }
               throw new Error(apiMsg ? ('Gemini: ' + apiMsg.slice(0, 120)) : ('Gemini HTTP ' + res.status));
             }
-            const data = await res.json();
-            const outParts = data?.candidates?.[0]?.content?.parts || [];
-            const raw = outParts.filter(p => p && typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
-            return { raw, model };
+            let full = '';
+            if (useStream && res.body && typeof res.body.getReader === 'function') {
+              const reader = res.body.getReader();
+              const dec = new TextDecoder();
+              let buf = '';
+              while (true) {
+                const { value, done } = await reader.read();
+                if (value) {
+                  buf += dec.decode(value, { stream: !done });
+                  let nl;
+                  while ((nl = buf.indexOf('\n')) >= 0) {
+                    const line = buf.slice(0, nl).trim();
+                    buf = buf.slice(nl + 1);
+                    if (!line.startsWith('data:')) continue;
+                    const payload = line.slice(5).trim();
+                    if (!payload || payload === '[DONE]') continue;
+                    try {
+                      const chunkTxt = extractGeminiText(JSON.parse(payload));
+                      if (chunkTxt) {
+                        full += chunkTxt;
+                        if (opts.onChunk) opts.onChunk(full);
+                      }
+                    } catch (e) { }
+                  }
+                }
+                if (done) break;
+              }
+              if (buf.trim().startsWith('data:')) {
+                try {
+                  const chunkTxt = extractGeminiText(JSON.parse(buf.trim().slice(5).trim()));
+                  if (chunkTxt) { full += chunkTxt; if (opts.onChunk) opts.onChunk(full); }
+                } catch (e) { }
+              }
+            } else if (useStream) {
+              const txt = await res.text();
+              for (const line of txt.split(/\r?\n/)) {
+                if (!line.trim().startsWith('data:')) continue;
+                try { full += extractGeminiText(JSON.parse(line.trim().slice(5).trim())); } catch (e) { }
+              }
+              if (full && opts.onChunk) opts.onChunk(full);
+            } else {
+              full = extractGeminiText(await res.json());
+              if (full && opts.onChunk) opts.onChunk(full);
+            }
+            clearTimeout(timer);
+            if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
+            return { raw: full, model };
           } catch (err) {
             clearTimeout(timer);
             if (opts.trackAbort && tr.abortCtrl === ctrl) tr.abortCtrl = null;
             if (err && err.name === 'AbortError') {
               if (opts.trackAbort && !tr.active) throw Object.assign(new Error('Stopped'), { aborted: true });
-              throw new Error('Translation timed out — check internet and try again');
+              lastErr = new Error('Translation timed out — check internet and try again');
+              break;
             }
             if (err && err.fatalKey) throw err;
             lastErr = err;
@@ -5311,7 +5403,7 @@
       const k = cleanGeminiKey(rawKey);
       if (!k) return { ok: false, msg: 'Paste a Gemini API key first.' };
       if (!navigator.onLine) return { ok: true, offline: true, msg: 'Saved locally (offline — will verify when online).' };
-      const { model } = await geminiGenerate([{ text: 'Reply with strict JSON only: {"ok":true}' }], { keyOverride: k, timeoutMs: 12000 });
+      const { model } = await geminiStream([{ text: 'OK' }], { keyOverride: k, stream: false, maxOutputTokens: 8, timeoutMs: 12000 });
       return { ok: true, model, msg: `API key verified ✔ (${model})` };
     }
     async function handleSaveGeminiKey(rawKey, source = 'translate') {
@@ -5350,31 +5442,56 @@
       if (ui.tab === 'translate') renderTranslate($('#view-translate'));
       else if (ui.tab === 'settings') renderAll();
     }
-    async function callGeminiAudioTranslate(blob, rawMime) {
+    async function callGeminiAudioTranslate(blob, rawMime, hooks = {}) {
       const b64 = await blobToBase64(blob);
       let cleanMime = (rawMime || blob.type || '').split(';')[0].trim().toLowerCase();
       if (cleanMime === 'video/mp4') cleanMime = 'audio/mp4';
       if (!cleanMime) cleanMime = /iPad|iPhone|iPod/.test(navigator.userAgent || '') ? 'audio/mp4' : 'audio/webm';
-      const prompt = 'You are a live travel voice interpreter strictly between Traditional Chinese (Taiwan Mandarin, zh-TW — always use Traditional Chinese characters and natural Taiwanese terms like 計程車, 捷運, 老闆, 多少錢, 謝謝) and Vietnamese (vi-VN — natural polite spoken Vietnamese). Listen to the audio, detect whether the speaker spoke Chinese/Mandarin ("zh-TW") or Vietnamese ("vi-VN"), transcribe it accurately, and translate it into the other language. If the audio is only silence, background noise, or unintelligible, return {"srcLang":"zh-TW","srcText":"","tgtLang":"vi-VN","tgtText":""}. Return strict JSON with keys: srcLang, srcText, tgtLang, tgtText.';
-      const { raw } = await geminiGenerate([
-        { text: prompt },
+      let line1Fired = false;
+      const { raw } = await geminiStream([
         { inline_data: { mime_type: cleanMime, data: b64 } },
-      ], { trackAbort: true, timeoutMs: 20000 });
-      const obj = parseGeminiJson(raw);
-      const srcLang = obj.srcLang === 'vi-VN' ? 'vi-VN' : 'zh-TW';
-      const tgtLang = srcLang === 'vi-VN' ? 'zh-TW' : 'vi-VN';
-      return { srcLang, srcText: (obj.srcText || '').trim(), tgtLang, tgtText: (obj.tgtText || '').trim() };
+        { text: 'Interpret.' },
+      ], {
+        system: TR_AUDIO_SYS,
+        trackAbort: true,
+        stream: true,
+        maxOutputTokens: 160,
+        timeoutMs: 10000,
+        onChunk: full => {
+          const nl = full.indexOf('\n');
+          if (!line1Fired && nl >= 0) {
+            line1Fired = true;
+            const parsed = parseTrLine1(full.slice(0, nl));
+            if (parsed && parsed.tgtText && hooks.onLine1) hooks.onLine1(parsed);
+          } else if (!line1Fired && hooks.onPartial) {
+            const p = full.replace(/^(VI|TW|vi-VN|zh-TW)\s*[:|｜]\s*/i, '').trim();
+            if (p && !/^EMPTY\b/i.test(p)) hooks.onPartial(p);
+          }
+        },
+      });
+      return parseTrTwoLines(raw);
     }
-    async function callGeminiTextTranslate(text, dir) {
-      const dirHint = dir === 'zh-TW' ? 'Source is Traditional Chinese (Taiwan); translate to natural spoken Vietnamese.'
-        : dir === 'vi-VN' ? 'Source is Vietnamese; translate to Traditional Chinese (Taiwan Mandarin, 繁體中文).'
-          : 'Auto-detect whether the text is Chinese/Mandarin ("zh-TW") or Vietnamese ("vi-VN") and translate into the other language.';
-      const prompt = `${dirHint} Always use Traditional Chinese characters (Taiwan phrasing) for zh-TW. Return strict JSON only: {"srcLang":"zh-TW"|"vi-VN","srcText":"...","tgtLang":"vi-VN"|"zh-TW","tgtText":"..."}. Text: ${text}`;
-      const { raw } = await geminiGenerate([{ text: prompt }], { timeoutMs: 18000 });
-      const obj = parseGeminiJson(raw);
-      const srcLang = obj.srcLang === 'vi-VN' ? 'vi-VN' : 'zh-TW';
-      const tgtLang = srcLang === 'vi-VN' ? 'zh-TW' : 'vi-VN';
-      return { srcLang, srcText: text, tgtLang, tgtText: (obj.tgtText || '').trim() };
+    async function callGeminiTextTranslate(text, dir, hooks = {}) {
+      const sys = dir === 'zh-TW'
+        ? 'Translate Taiwan Mandarin to natural spoken Vietnamese. Output ONLY 1 line: VI|<translation>.'
+        : dir === 'vi-VN'
+          ? 'Translate Vietnamese to natural Taiwan Mandarin (Traditional Chinese). Output ONLY 1 line: TW|<translation>.'
+          : 'Translate between Taiwan Mandarin (zh-TW, Traditional Chinese) and Vietnamese (vi-VN). Output ONLY 1 line: <VI or TW>|<translation>.';
+      const { raw } = await geminiStream([{ text }], {
+        system: sys,
+        stream: true,
+        maxOutputTokens: 120,
+        timeoutMs: 10000,
+        onChunk: full => {
+          if (hooks.onPartial) {
+            const p = full.replace(/^(VI|TW|vi-VN|zh-TW)\s*[:|｜]\s*/i, '').trim();
+            if (p) hooks.onPartial(p);
+          }
+        },
+      });
+      const parsed = parseTrLine1(raw.split(/\r?\n/)[0] || '');
+      if (!parsed || !parsed.tgtText) return { srcLang: 'zh-TW', srcText: text, tgtLang: 'vi-VN', tgtText: '' };
+      return { srcLang: parsed.srcLang, srcText: text, tgtLang: parsed.tgtLang, tgtText: parsed.tgtText };
     }
     async function translateFree(text, srcLang, tgtLang) {
       const sl = srcLang === 'vi-VN' ? 'vi' : 'zh-TW';
@@ -5469,7 +5586,13 @@
       trSetPhase('listening', 'Opening microphone…');
       try {
         tr.stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          audio: {
+            channelCount: { ideal: 1 },
+            sampleRate: { ideal: 16000 },
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
         });
         if (!tr.active) { trStopAll(); return; }
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -5501,10 +5624,13 @@
       tr.lastLoudAt = tr.turnStartedAt;
 
       let rec;
+      const recOpts = { audioBitsPerSecond: 20000 };
+      if (mime) recOpts.mimeType = mime;
       try {
-        rec = mime ? new MediaRecorder(tr.stream, { mimeType: mime }) : new MediaRecorder(tr.stream);
+        rec = new MediaRecorder(tr.stream, recOpts);
       } catch (e) {
-        rec = new MediaRecorder(tr.stream);
+        try { rec = mime ? new MediaRecorder(tr.stream, { mimeType: mime }) : new MediaRecorder(tr.stream); }
+        catch (e2) { rec = new MediaRecorder(tr.stream); }
       }
       tr.recorder = rec;
       rec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) tr.chunks.push(ev.data); };
@@ -5524,7 +5650,7 @@
     function trWatchVad() {
       if (!tr.active || !tr.analyser || !tr.recorder || tr.recorder.state !== 'recording') return;
       const buf = new Uint8Array(tr.analyser.fftSize);
-      const SILENCE_MS = 1100;
+      const SILENCE_MS = tr.pauseMs || 600;
       const MAX_TURN_MS = 15000;
       let prevTs = performance.now();
       const tick = now => {
@@ -5541,7 +5667,7 @@
         const mic = $('#trMicBtn');
         if (mic) mic.style.setProperty('--lvl', Math.min(1, rms * 7).toFixed(2));
 
-        if (tr.calibFrames < 18) {
+        if (tr.calibFrames < 10) {
           tr.calibFrames++;
           tr.calibSum += rms;
           tr.noiseFloor = Math.min(0.065, Math.max(0.008, tr.calibSum / tr.calibFrames));
@@ -5552,7 +5678,7 @@
         if (rms > thresh) {
           tr.lastLoudAt = now;
           tr.speechMs += dt;
-          if (!tr.hasSpeech && tr.speechMs >= 140) {
+          if (!tr.hasSpeech && tr.speechMs >= 110) {
             tr.hasSpeech = true;
             trSetPhase('hearing');
           }
@@ -5581,18 +5707,43 @@
         return;
       }
       trSetMicTracks(false);
+      tr.interim = '';
       trSetPhase('translating');
+      const t0 = performance.now();
       let hadTransientErr = false;
+      let streamedTurn = null;
+      let speakPromise = null;
       try {
-        const res = await callGeminiAudioTranslate(blob, mime);
+        const res = await callGeminiAudioTranslate(blob, mime, {
+          onPartial: partial => {
+            if (!tr.active) return;
+            tr.interim = partial;
+            updateTrLiveUI();
+          },
+          onLine1: first => {
+            if (!tr.active || !first.tgtText) return;
+            const ttfs = performance.now() - t0;
+            tr.error = '';
+            tr.interim = '';
+            streamedTurn = trAddTurn(first.srcLang, '…', first.tgtLang, first.tgtText, ttfs);
+            trSetPhase('speaking', `Speaking ${trLangFlag(first.tgtLang)} ${trLangName(first.tgtLang)}…`);
+            speakPromise = trSpeak(first.tgtText, first.tgtLang);
+          },
+        });
         if (!tr.active) return;
-        if (res.srcText && res.tgtText) {
+        tr.interim = '';
+        if (streamedTurn) {
+          trUpdateTurn(streamedTurn.id, { srcText: res.srcText || '(voice)' });
+          if (speakPromise) await speakPromise;
+        } else if (res.tgtText) {
+          const ms = performance.now() - t0;
           tr.error = '';
-          trAddTurn(res.srcLang, res.srcText, res.tgtLang, res.tgtText);
+          trAddTurn(res.srcLang, res.srcText || '(voice)', res.tgtLang, res.tgtText, ms);
           trSetPhase('speaking', `Speaking ${trLangFlag(res.tgtLang)} ${trLangName(res.tgtLang)}…`);
           await trSpeak(res.tgtText, res.tgtLang);
         }
       } catch (err) {
+        tr.interim = '';
         if (err && err.aborted) return;
         tr.error = err && err.message ? err.message : 'Translation error';
         toast(tr.error, 4000);
@@ -5613,7 +5764,7 @@
       }
       if (!tr.active) return;
       if (tr.continuous) {
-        tr.resumeTimer = setTimeout(() => { if (tr.active) trBeginAutoTurn(); }, hadTransientErr ? 1500 : 350);
+        tr.resumeTimer = setTimeout(() => { if (tr.active) trBeginAutoTurn(); }, hadTransientErr ? 1500 : 220);
       } else {
         trStopAll();
       }
@@ -5727,22 +5878,27 @@
       const wasActive = tr.active;
       if (wasActive) trStopAll(true);
       trSetPhase('translating', 'Translating text…');
+      const t0 = performance.now();
       try {
         let res;
         if (getGeminiKey()) {
-          res = await callGeminiTextTranslate(text, dir);
+          res = await callGeminiTextTranslate(text, dir, {
+            onPartial: p => { tr.interim = p; updateTrLiveUI(); },
+          });
         } else {
           const srcLang = dir === 'auto' ? (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(text) ? 'zh-TW' : 'vi-VN') : dir;
           const tgtLang = srcLang === 'zh-TW' ? 'vi-VN' : 'zh-TW';
           const tgtText = await translateFree(text, srcLang, tgtLang);
           res = { srcLang, srcText: text, tgtLang, tgtText };
         }
+        tr.interim = '';
         if (res.tgtText) {
-          trAddTurn(res.srcLang, res.srcText, res.tgtLang, res.tgtText);
+          trAddTurn(res.srcLang, res.srcText, res.tgtLang, res.tgtText, performance.now() - t0);
           trSetPhase('speaking', `Speaking ${trLangFlag(res.tgtLang)} ${trLangName(res.tgtLang)}…`);
           await trSpeak(res.tgtText, res.tgtLang);
         }
       } catch (err) {
+        tr.interim = '';
         tr.error = err && err.message ? err.message : 'Translation failed';
         toast(tr.error, 4000);
       }
@@ -5774,7 +5930,7 @@
         tr.history.map((m, idx) => `<div class="tr-msg ${idx === 0 ? 'latest' : ''}">
           <div class="tr-msg-top">
             <span>${trLangFlag(m.srcLang)} → ${trLangFlag(m.tgtLang)}</span>
-            <span>· ${esc(m.time)}</span>
+            <span>· ${esc(m.time)}${m.ms ? ` · ⚡ ${(m.ms / 1000).toFixed(1)}s` : ''}</span>
             <span class="sp"></span>
             <button type="button" class="btn sm" data-action="tr-replay" data-id="${m.id}" title="Play voice">🔊</button>
             <button type="button" class="btn sm" data-action="tr-big" data-id="${m.id}" title="Show large text">⛶ Big</button>
@@ -5787,6 +5943,7 @@
     function renderTranslate(el) {
       const hasKey = !!getGeminiKey();
       const speedLbl = tr.rate === 0.85 ? '0.85×' : tr.rate === 1.15 ? '1.15×' : '1×';
+      const pauseLbl = tr.pauseMs <= 650 ? '⚡ 0.6s' : '🐢 1.0s';
       let h = `<div class="tr-wrap">
         <div class="tr-top">
           <div>
@@ -5799,6 +5956,7 @@
             </div>
           </div>
           <div class="tr-ctrls">
+            ${hasKey ? `<button type="button" class="btn sm" data-action="tr-pause" title="Auto-send silence pause (0.6s fast vs 1.0s relaxed)">${pauseLbl}</button>` : ''}
             <button type="button" class="btn sm" data-action="tr-cont" title="Keep listening after speaking">${tr.continuous ? '🔁 Continuous' : '1️⃣ Single'}</button>
             <button type="button" class="btn sm" data-action="tr-speed" title="Voice speed">${speedLbl}</button>
             <button type="button" class="btn sm" data-action="tr-mute" title="Toggle voice output">${tr.muted ? '🔇' : '🔊'}</button>
@@ -5812,8 +5970,8 @@
             <button type="button" class="btn sm ghost" data-action="tr-toggle-key">✕</button>
           </div>
           <p class="hint" style="margin:0 0 8px">
-            Works on both <b>Android & iPhone</b> with automatic 🇹🇼/🇻🇳 detection (Gemini 3.5 Flash Lite).
-            Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
+            Works on both <b>Android & iPhone</b> with streaming 🇹🇼/🇻🇳 detection (Gemini 3.5 Flash Lite).
+            Get a free key at <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a>.
             Saved on this device only (never uploaded to Firestore) and bundled into your Phone Setup Link.
           </p>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -5837,7 +5995,8 @@
           </button>
           <button type="button" class="tr-stop" id="trStopBtn" data-action="tr-stop" ${tr.active ? '' : 'hidden'}>⏹ Stop</button>
         </div>
-        <div class="hint" style="margin-top:-4px">Pause ~1 s after speaking, or tap the pulsing mic to send immediately on noisy streets.</div>`;
+        <div class="tr-interim" id="trInterim">${esc(tr.interim)}</div>
+        <div class="hint" style="margin-top:-4px">Pause ~${(tr.pauseMs / 1000).toFixed(1)} s after speaking, or tap the pulsing mic to send immediately on noisy streets.</div>`;
       } else {
         h += `<div class="tr-dual">
           <button type="button" class="tr-lang-btn ${tr.active && tr.dualLang === 'zh-TW' ? 'on' : ''}" data-action="tr-dual-start" data-lang="zh-TW">
@@ -5922,7 +6081,7 @@
         <button type="button" class="btn primary" data-action="settings-save-gemini" ${tr.keyTesting ? 'disabled' : ''}>${tr.keyTesting ? 'Testing…' : 'Save & Test'}</button>
         ${getGeminiKey() ? '<button type="button" class="btn" data-action="copy-pair-link">🔗 Copy phone setup link</button><button type="button" class="btn danger" data-action="tr-clear-key">Clear</button>' : ''}
       </div>
-      <p class="hint" style="margin-top:6px;${tr.keyStatus ? `font-weight:700;color:${tr.keyOk ? 'var(--accent)' : 'var(--danger)'}` : ''}">${tr.keyStatus ? esc(tr.keyStatus) : (getGeminiKey() ? 'Status: <b>Auto-Detect key saved on this device ✔</b>' : 'No key saved yet — using Free 2-Button mode. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.')}</p>
+      <p class="hint" style="margin-top:6px;${tr.keyStatus ? `font-weight:700;color:${tr.keyOk ? 'var(--accent)' : 'var(--danger)'}` : ''}">${tr.keyStatus ? esc(tr.keyStatus) : (getGeminiKey() ? 'Status: <b>Auto-Detect key saved on this device ✔</b>' : 'No key saved yet — using Free 2-Button mode. Get a free key at <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a>.')}</p>
     </div>
     <div class="card"><h3>🗺️ Offline maps & app</h3>
       <p class="hint" style="margin-top:-6px">Pre-download map tiles on Wi-Fi for Vietnam overview, Hà Nội, Sài Gòn, Buôn Ma Thuột, and the Hà Giang loop so Cute & Clean maps work with zero signal.</p>
@@ -6357,8 +6516,15 @@
           break;
         case 'tr-speed':
           tr.rate = tr.rate === 1.0 ? 0.85 : tr.rate === 0.85 ? 1.15 : 1.0;
+          trSavePref();
           renderTranslate($('#view-translate'));
           toast('Voice speed: ' + tr.rate + '×', 1400);
+          break;
+        case 'tr-pause':
+          tr.pauseMs = tr.pauseMs <= 650 ? 1000 : 600;
+          trSavePref();
+          renderTranslate($('#view-translate'));
+          toast(tr.pauseMs <= 650 ? 'Fast pause: 0.6s ⚡' : 'Relaxed pause: 1.0s 🐢', 1400);
           break;
         case 'tr-cont':
           tr.continuous = !tr.continuous;

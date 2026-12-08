@@ -1,5 +1,5 @@
 /* Vietnam Trip Planner — offline app shell + normalized map tile cache */
-const SHELL = 'vn-trip-shell-v12';
+const SHELL = 'vn-trip-shell-v13';
 const TILES = 'vn-trip-tiles-v3';
 const SHELL_URLS = [
   './',
