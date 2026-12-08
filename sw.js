@@ -1,11 +1,22 @@
 /* Vietnam Trip Planner — offline app shell + normalized map tile cache */
-const SHELL = 'vn-trip-shell-v15';
+const SHELL = 'vn-trip-shell-v16';
 const TILES = 'vn-trip-tiles-v3';
 const SHELL_URLS = [
   './',
   './index.html',
   './vietnam-trip-planner.html',
   './manifest.webmanifest',
+  './frontend/styles/app.css',
+  './frontend/styles/translate.css',
+  './frontend/main.js',
+  './frontend/modules/planner/app.js',
+  './frontend/modules/translate/index.js',
+  './frontend/modules/translate/parsers.js',
+  './frontend/modules/translate/audio-codec.js',
+  './frontend/modules/translate/ui.js',
+  './frontend/modules/translate/adapters/instant-speech.js',
+  './frontend/modules/translate/adapters/gemini-live.js',
+  './frontend/modules/translate/adapters/gemini-http.js',
   './icons/icon.svg',
   './icons/icon-maskable.svg',
   './icons/icon-192.png',
@@ -59,7 +70,8 @@ function isBypassUrl(url){
       || url.includes('www.googleapis.com/storage')
       || url.includes('generativelanguage.googleapis.com')
       || url.includes('translate.googleapis.com')
-      || url.includes('api.mymemory.translated.net');
+      || url.includes('api.mymemory.translated.net')
+      || url.includes('/api/');
 }
 
 async function handleTile(req){
