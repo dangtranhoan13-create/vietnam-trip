@@ -1,9 +1,9 @@
-/* Translate UI Renderer — Apple-Style 2-Area Split Instant Board + Live Auto 1-Button Stage. */
-import { langFlag, langName } from './parsers.js';
+/* Translate UI Renderer — Direction Switch + Target-Only Big Screen (Instant) & Live Auto 1-Button Stage. */
+import { langFlag, langName, oppositeLang } from './parsers.js';
 
 export function renderFeedHtml(history, esc) {
   if (!history.length) {
-    return `<div class="empty" style="margin:0">Conversation history will appear here.<br>Touch an area above to speak in <b>🇻🇳 Tiếng Việt</b> or <b>🇹🇼 繁體中文</b>.</div>`;
+    return `<div class="empty" style="margin:0">Conversation history will appear here.<br>Translated phrases are saved here for quick <b>🔊 Replay</b> and <b>⛶ Big</b> display.</div>`;
   }
   return `<div class="sec-head" style="margin-top:2px"><span>Recent (${history.length})</span><button type="button" class="btn sm ghost danger" data-action="tr-clear-hist">Clear</button></div>` +
     history.map((m, idx) => `<div class="tr-msg ${idx === 0 ? 'latest' : ''}">
@@ -19,62 +19,72 @@ export function renderFeedHtml(history, esc) {
     </div>`).join('');
 }
 
-function renderSplitPane({ lang, state, esc }) {
-  const isVi = lang === 'vi-VN';
-  const isTargetActive = state.active && state.dualLang === lang;
-  const phaseCls = !isTargetActive
+function renderInstantBigScreen({ state, esc }) {
+  const srcLang = state.dualLang === 'zh-TW' ? 'zh-TW' : 'vi-VN';
+  const tgtLang = oppositeLang(srcLang);
+  const latestForTgt = state.history.find(h => h.tgtLang === tgtLang) || null;
+  const phaseCls = !state.active
     ? ''
     : (state.phase === 'listening' || state.phase === 'hearing' ? 'listening'
       : state.phase === 'translating' ? 'translating'
         : state.phase === 'speaking' ? 'speaking' : '');
 
-  /* Latest turn spoken FROM this pane's language */
-  const latestTurn = state.history.find(h => h.srcLang === lang) || null;
-
-  const pillText = !isTargetActive
-    ? (isVi ? 'Tap to speak VN' : 'Tap to speak TW')
-    : state.phase === 'hearing' ? 'Hearing… tap to send'
-      : state.phase === 'listening' ? 'Listening…'
+  const pillText = !state.active
+    ? 'Ready'
+    : state.phase === 'hearing' ? 'Translating live…'
+      : state.phase === 'listening' ? `Listening (${srcLang === 'vi-VN' ? 'VN' : 'TW'})…`
         : state.phase === 'translating' ? 'Translating…'
           : state.phase === 'speaking' ? 'Speaking…' : 'Ready';
 
-  const micIco = !isTargetActive ? '🎙️'
-    : state.phase === 'hearing' ? '📤'
-      : state.phase === 'translating' ? '⏳'
-        : state.phase === 'speaking' ? '🔊' : '🎙️';
+  const hasLive = Boolean(state.liveTarget && state.liveTargetLang === tgtLang);
+  const displayText = hasLive
+    ? state.liveTarget
+    : (latestForTgt ? latestForTgt.tgtText : '');
 
-  let bodyHtml = '';
-  if (isTargetActive && state.interim) {
-    bodyHtml = `<div class="tr-pane-src live">${esc(state.interim)}</div>` +
-      (latestTurn ? `<div class="tr-pane-tgt" style="opacity:.55">${esc(latestTurn.tgtText)}</div>` : '');
-  } else if (latestTurn) {
-    bodyHtml = `<div class="tr-pane-src">${esc(latestTurn.srcText)}</div>
-      <div class="tr-pane-tgt">${esc(latestTurn.tgtText)}</div>`;
-  } else {
-    bodyHtml = `<div class="tr-pane-empty">${isVi
-      ? 'Touch anywhere here to speak Vietnamese → 🇹🇼 繁體中文'
-      : 'Touch anywhere here to speak 繁體中文 → 🇻🇳 Tiếng Việt'}</div>`;
-  }
+  const textCls = !displayText
+    ? 'tr-screen-text empty'
+    : (hasLive && !state.liveTargetFinal ? 'tr-screen-text live' : 'tr-screen-text');
 
-  return `<div class="tr-pane ${isVi ? 'pane-vi' : 'pane-tw'} ${isVi && state.faceToFace ? 'flipped' : ''} ${phaseCls}"
-      role="button" tabindex="0" data-action="tr-area" data-lang="${lang}" aria-label="${isVi ? 'Speak Vietnamese' : 'Speak Traditional Chinese'}">
-    <div class="tr-pane-head">
-      <div class="tr-pane-lang">
-        <span class="fl">${isVi ? '🇻🇳' : '🇹🇼'}</span>
-        <span>${isVi ? 'Tiếng Việt → 🇹🇼' : '繁體中文 → 🇻🇳'}</span>
+  const placeholder = tgtLang === 'zh-TW'
+    ? 'Tap Start — 繁體中文 translation appears here immediately'
+    : 'Tap Start — Tiếng Việt translation appears here immediately';
+
+  const metaText = latestForTgt && latestForTgt.ms
+    ? `⚡ ${(latestForTgt.ms / 1000).toFixed(1)}s · ${state.muted ? 'Text only' : 'Phone / Headphone voice'}`
+    : (state.muted ? '🔇 Text only (no voice)' : '🔊 Phone / Headphone voice');
+
+  return `<div class="tr-dir-bar">
+      <div class="tr-dir-switch" role="tablist" aria-label="Translation direction">
+        <button type="button" class="${srcLang === 'vi-VN' ? 'on' : ''}" data-action="tr-set-dir" data-lang="vi-VN">🇻🇳 VN → 🇹🇼 中文</button>
+        <button type="button" class="${srcLang === 'zh-TW' ? 'on' : ''}" data-action="tr-set-dir" data-lang="zh-TW">🇹🇼 中文 → 🇻🇳 VN</button>
       </div>
-      <div class="tr-pane-acts">
-        ${isVi ? `<button type="button" class="btn sm" data-action="tr-flip-180" title="Rotate top pane 180° for face-to-face table view">${state.faceToFace ? '↻ Normal' : '↻ 180°'}</button>` : ''}
-        ${latestTurn ? `<button type="button" class="btn sm" data-action="tr-replay" data-id="${latestTurn.id}" title="Play voice">🔊</button><button type="button" class="btn sm" data-action="tr-big" data-id="${latestTurn.id}" title="Fullscreen text">⛶</button>` : ''}
-        <span class="tr-pane-pill">${phaseCls === 'listening' ? '<span class="tr-dot"></span>' : ''}${esc(pillText)}</span>
+      <button type="button" class="tr-spk-toggle ${state.muted ? 'off' : 'on'}" data-action="tr-mute" title="Turn translated voice ON or OFF (Text Only)">
+        ${state.muted ? '🔇 Text Only' : '🔊 Speaker ON'}
+      </button>
+    </div>
+    ${state.error ? `<div class="tr-status rec" id="trStatus">${esc(state.error)}</div>` : '<div class="tr-status" id="trStatus" hidden></div>'}
+    <div class="tr-big-screen ${state.faceToFace ? 'flipped' : ''} ${phaseCls}" id="trBigScreen">
+      <div class="tr-screen-head">
+        <div class="tr-screen-lang">
+          <span class="fl">${langFlag(tgtLang)}</span>
+          <span>${langName(tgtLang)}</span>
+        </div>
+        <span class="tr-screen-pill" id="trScreenPill">${phaseCls === 'listening' ? '<span class="tr-dot"></span>' : ''}${esc(pillText)}</span>
       </div>
-    </div>
-    <div class="tr-pane-body">${bodyHtml}</div>
-    <div class="tr-pane-foot">
-      <span>${latestTurn && latestTurn.ms ? `⚡ ${(latestTurn.ms / 1000).toFixed(1)}s · ${esc(latestTurn.time)}` : (isTargetActive ? 'Locked here until you touch the opposite area' : 'Tap anywhere on this card')}</span>
-      <span class="tr-mic-chip" aria-hidden="true">${micIco}</span>
-    </div>
-  </div>`;
+      <div class="tr-screen-body">
+        <div class="${textCls}" id="trScreenText">${esc(displayText || placeholder)}</div>
+      </div>
+      <div class="tr-screen-foot">
+        <button type="button" class="tr-listen-btn ${state.active ? 'on' : ''}" id="trListenBtn" data-action="tr-instant-toggle">
+          ${state.active ? '⏹ Stop' : '🎙️ Start'}
+        </button>
+        <span class="tr-screen-meta" id="trScreenMeta">${esc(metaText)}</span>
+        <div class="tr-screen-acts">
+          <button type="button" class="btn sm" data-action="tr-flip-180" title="Rotate screen 180° for person across the table">${state.faceToFace ? '↻ Normal' : '↻ 180°'}</button>
+          ${latestForTgt ? `<button type="button" class="btn sm" data-action="tr-replay" data-id="${latestForTgt.id}" title="Speak aloud">🔊</button><button type="button" class="btn sm" data-action="tr-big" data-id="${latestForTgt.id}" title="Fullscreen text">⛶</button>` : ''}
+        </div>
+      </div>
+    </div>`;
 }
 
 export function renderTranslateView(el, { state, hasKey, canInstant, useAuto, esc, onKeySubmit, onTypeSubmit }) {
@@ -96,7 +106,7 @@ export function renderTranslateView(el, { state, hasKey, canInstant, useAuto, es
         ${useAuto ? `<button type="button" class="btn sm" data-action="tr-pause" title="Auto-send silence pause">${pauseLbl}</button>` : ''}
         <button type="button" class="btn sm" data-action="tr-cont" title="Keep listening after speaking">${state.continuous ? '🔁 Continuous' : '1️⃣ Single'}</button>
         <button type="button" class="btn sm" data-action="tr-speed" title="Voice speed (0.85× to 1.4×)">${speedLbl}</button>
-        <button type="button" class="btn sm" data-action="tr-mute" title="Toggle voice output">${state.muted ? '🔇' : '🔊'}</button>
+        ${useAuto ? `<button type="button" class="btn sm" data-action="tr-mute" title="Toggle voice output">${state.muted ? '🔇' : '🔊'}</button>` : ''}
       </div>
     </div>`;
 
@@ -125,10 +135,10 @@ export function renderTranslateView(el, { state, hasKey, canInstant, useAuto, es
   if (hasKey && canInstant) {
     h += `<div class="tr-toolbar">
       <div class="tr-eng-switch" role="tablist" aria-label="Translation mode">
-        <button type="button" class="${!useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="instant" title="Apple-style 2-area split screen (~0.3s, stays on touched area)">⚡ Split Instant (0.3s)</button>
+        <button type="button" class="${!useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="instant" title="Direction switch + immediate single-language big screen (~0.3s)">⚡ Instant (0.3s)</button>
         <button type="button" class="${useAuto ? 'on' : ''}" data-action="tr-engine" data-engine="auto" title="Real-time WebSocket 1-button auto-detect (~0.7s)">🎙️ Live Auto (0.7s)</button>
       </div>
-      <button type="button" class="tr-stop" id="trStopBtn" data-action="tr-stop" ${state.active ? '' : 'hidden'}>⏹ Stop</button>
+      ${useAuto ? `<button type="button" class="tr-stop" id="trStopBtn" data-action="tr-stop" ${state.active ? '' : 'hidden'}>⏹ Stop</button>` : ''}
     </div>`;
   }
 
@@ -145,12 +155,7 @@ export function renderTranslateView(el, { state, hasKey, canInstant, useAuto, es
       <div class="hint" style="margin-top:-4px">Streams audio live — pause ~${(state.pauseMs / 1000).toFixed(1)} s or tap mic to send / interrupt immediately.</div>
     </div>`;
   } else {
-    h += `${state.error ? `<div class="tr-status rec" id="trStatus">${esc(state.error)}</div>` : '<div class="tr-status" id="trStatus" hidden></div>'}
-    <div class="tr-split-board" id="trSplitBoard">
-      ${renderSplitPane({ lang: 'vi-VN', state, esc })}
-      ${renderSplitPane({ lang: 'zh-TW', state, esc })}
-    </div>
-    ${!(hasKey && canInstant) ? `<div style="display:flex;justify-content:center"><button type="button" class="tr-stop" id="trStopBtn" data-action="tr-stop" ${state.active ? '' : 'hidden'}>⏹ Stop listening</button></div>` : ''}`;
+    h += renderInstantBigScreen({ state, esc });
   }
 
   h += `<form class="tr-type" id="trTypeForm">

@@ -90,13 +90,18 @@ export function createAudioEngine({ getRate, getMuted }) {
   function unlock(primeSpeech = true) {
     try { ensureContext(); } catch { }
     if (!primeSpeech) return;
+    /* Only iOS Safari needs the silent utterance unlock; Android/Samsung TTS can emit an audible click/chime */
+    const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+    const isIOS = /iPad|iPhone|iPod/.test(ua);
     try {
       if (typeof speechSynthesis !== 'undefined') {
         speechSynthesis.getVoices();
-        const u = new SpeechSynthesisUtterance(' ');
-        u.volume = 0;
-        u.rate = 2;
-        speechSynthesis.speak(u);
+        if (isIOS) {
+          const u = new SpeechSynthesisUtterance(' ');
+          u.volume = 0;
+          u.rate = 2;
+          speechSynthesis.speak(u);
+        }
       }
     } catch { }
   }

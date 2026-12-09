@@ -42,7 +42,7 @@ test('audio-codec: downsamples 48kHz Float32 audio into 16kHz Int16 PCM base64',
   assert.equal(raw.length / 2, 682);
 });
 
-test('Translate module: 2-area touch locks direction (no auto-flip) until opposite area is touched', async () => {
+test('Translate module: direction switch + continuous text-only mode keeps single recognition session without restarts', async () => {
   const instances = [];
   class FakeSpeechRec {
     constructor() { instances.push(this); }
@@ -57,37 +57,35 @@ test('Translate module: 2-area touch locks direction (no auto-flip) until opposi
     translateFreeImpl: async (text, src, tgt) => (tgt === 'zh-TW' ? '我選擇快樂' : 'Tôi chọn niềm vui'),
   });
 
-  // 1. Touch top Vietnamese area -> listens in vi-VN
-  mod.touchArea('vi-VN');
+  // 1. Default direction is vi-VN -> zh-TW; turn speaker OFF (Text-Only) & start continuous listening
+  mod.setMuted(true);
+  mod.toggleInstant();
   assert.equal(mod.getState().active, true);
   assert.equal(mod.getState().dualLang, 'vi-VN');
   assert.equal(instances.length, 1);
+  assert.equal(instances[0].continuous, true);
   assert.equal(instances[0].lang, 'vi-VN');
 
-  // 2. Simulate spoken Vietnamese turn finishing
+  // 2. Final spoken Vietnamese utterance -> updates target-only big screen with Chinese & does NOT restart rec
   instances[0].onresult({
     resultIndex: 0,
     results: [{ isFinal: true, 0: { transcript: 'Tôi chọn niềm vui' } }],
   });
-  await instances[0].onend();
+  await new Promise(r => setTimeout(r, 40));
 
-  // Wait for continuous resume timer (180ms)
-  await new Promise(r => setTimeout(r, 240));
+  assert.equal(mod.getState().liveTarget, '我選擇快樂');
+  assert.equal(mod.getState().liveTargetLang, 'zh-TW');
+  assert.equal(mod.getState().dualLang, 'vi-VN'); // never auto-flips
+  assert.equal(instances.length, 1); // zero restarts -> zero Android start beeps!
 
-  // Verify translation was saved AND direction stayed locked on vi-VN (NO auto-flip!)
-  assert.equal(mod.getState().history.length, 1);
-  assert.equal(mod.getState().history[0].tgtText, '我選擇快樂');
-  assert.equal(mod.getState().dualLang, 'vi-VN');
-  assert.equal(instances.at(-1).lang, 'vi-VN');
-
-  // 3. Touch opposite zh-TW area -> switches immediately to zh-TW
-  mod.touchArea('zh-TW');
-  assert.equal(mod.getState().active, true);
+  // 3. Switch direction to zh-TW -> vi-VN while active -> cleanly switches recognition to zh-TW
+  mod.setDirection('zh-TW');
   assert.equal(mod.getState().dualLang, 'zh-TW');
+  assert.equal(mod.getState().liveTargetLang, 'vi-VN');
   assert.equal(instances.at(-1).lang, 'zh-TW');
 
-  // 4. Touching already-active silent area stops cleanly
-  mod.touchArea('zh-TW');
+  // 4. Toggle off stops cleanly
+  mod.toggleInstant();
   assert.equal(mod.getState().active, false);
   mod.stop();
 });

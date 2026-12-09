@@ -7,7 +7,7 @@ export function bootPlanner({ createTranslateModule }) {
      Model
      ========================================================= */
   const STORE_KEY = 'vn-trip-planner-2026-v1';
-  const APP_BUILD = 'v16';
+  const APP_BUILD = 'v17';
   const TYPES = {
     flight: { icon: '✈️', label: 'Flight', cat: 'transport', move: true, color: '#2563eb', dash: '8 8' },
     bus: { icon: '🚌', label: 'Bus', cat: 'transport', move: true, color: '#0891b2' },

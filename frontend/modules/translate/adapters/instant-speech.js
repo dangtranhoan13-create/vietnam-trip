@@ -1,6 +1,8 @@
-/* Adapter 1: Instant Speech (Browser SpeechRecognition + Google Translate / MyMemory).
- * Explicitly stays locked to the touched language area — NEVER auto-flips direction
- * until the caller explicitly switches to the opposite area.
+/* Adapter 1: Instant Live Speech (Browser SpeechRecognition + Google Translate / MyMemory).
+ * - Uses continuous recognition (`rec.continuous = true`) to prevent repeated noisy Android start chimes.
+ * - Streams live translated target text immediately onto the big screen (debounced while speaking + instant on final).
+ * - Stays strictly locked to the selected direction until the user toggles the direction switch.
+ * - When Speaker is OFF (Text-Only), never pauses or restarts recognition (zero beeps, pure live captions).
  */
 import { oppositeLang } from '../parsers.js';
 import { speechRecClass } from '../audio-codec.js';
@@ -29,8 +31,9 @@ export async function translateFree(text, srcLang, tgtLang, { fetchImpl = fetch 
 export function createInstantSpeechAdapter({
   audio,
   getContinuous,
+  getMuted = () => false,
   onPhase,
-  onInterim,
+  onLiveTarget,
   onTurn,
   onError,
   onStopped,
@@ -38,15 +41,21 @@ export function createInstantSpeechAdapter({
   translateFn = translateFree,
 }) {
   let active = false;
-  let activeLang = 'zh-TW';
+  let activeLang = 'vi-VN';
   let recog = null;
   let resumeTimer = null;
+  let interimTimer = null;
   let sessionSeq = 0;
+  let speakingNow = false;
+  let lastInterimSrc = '';
+  let lastFinalIndex = -1;
 
-  function stop(silent = false) {
-    active = false;
-    sessionSeq++;
+  function clearTimers() {
     clearTimeout(resumeTimer);
+    clearTimeout(interimTimer);
+  }
+
+  function stopRecogOnly() {
     if (recog) {
       try {
         recog.onend = null;
@@ -56,8 +65,15 @@ export function createInstantSpeechAdapter({
       } catch { }
       recog = null;
     }
+  }
+
+  function stop(silent = false) {
+    active = false;
+    speakingNow = false;
+    sessionSeq++;
+    clearTimers();
+    stopRecogOnly();
     audio.stopAll();
-    onInterim('');
     if (!silent) onStopped();
   }
 
@@ -77,39 +93,116 @@ export function createInstantSpeechAdapter({
       return false;
     }
     stop(true);
-    activeLang = lang === 'vi-VN' ? 'vi-VN' : 'zh-TW';
+    activeLang = lang === 'zh-TW' ? 'zh-TW' : 'vi-VN';
     active = true;
     const mySeq = ++sessionSeq;
-    beginTurn(mySeq);
+    beginSession(mySeq);
     return true;
   }
 
-  function beginTurn(mySeq) {
+  async function translateInterim(text, mySeq) {
+    if (!active || mySeq !== sessionSeq || speakingNow) return;
+    const clean = text.trim();
+    if (!clean || clean === lastInterimSrc) return;
+    lastInterimSrc = clean;
+    const srcLang = activeLang;
+    const tgtLang = oppositeLang(srcLang);
+    try {
+      const out = await translateFn(clean, srcLang, tgtLang);
+      if (!active || mySeq !== sessionSeq || speakingNow) return;
+      if (out && onLiveTarget) onLiveTarget(out, { isFinal: false, tgtLang });
+    } catch { }
+  }
+
+  async function finalizeUtterance(spoken, mySeq) {
+    if (!active || mySeq !== sessionSeq) return;
+    const clean = spoken.trim();
+    if (!clean) return;
+    const srcLang = activeLang;
+    const tgtLang = oppositeLang(srcLang);
+    const shouldSpeak = !getMuted();
+    clearTimeout(interimTimer);
+    lastInterimSrc = '';
+    onPhase('translating');
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    try {
+      const out = await translateFn(clean, srcLang, tgtLang);
+      if (!active || mySeq !== sessionSeq) return;
+      const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+      if (onLiveTarget) onLiveTarget(out, { isFinal: true, tgtLang });
+      onTurn({ srcLang, srcText: clean, tgtLang, tgtText: out, ms });
+
+      if (shouldSpeak) {
+        /* Pause recognition only while speaking aloud to avoid echo loop */
+        speakingNow = true;
+        stopRecogOnly();
+        onPhase('speaking', tgtLang);
+        await audio.speak(out, tgtLang);
+        speakingNow = false;
+        if (!active || mySeq !== sessionSeq) return;
+        if (getContinuous()) {
+          resumeTimer = setTimeout(() => beginSession(mySeq), 220);
+        } else {
+          stop();
+        }
+      } else {
+        /* Speaker OFF (Text-Only): keep continuous recognition running with zero restarts & zero chimes */
+        if (getContinuous()) {
+          onPhase('listening');
+        } else {
+          stop();
+        }
+      }
+    } catch (err) {
+      speakingNow = false;
+      if (mySeq !== sessionSeq) return;
+      onError((err && err.message) || 'Translation failed');
+      if (active && mySeq === sessionSeq && getContinuous() && !recog) {
+        resumeTimer = setTimeout(() => beginSession(mySeq), 600);
+      }
+    }
+  }
+
+  function beginSession(mySeq) {
     if (!active || mySeq !== sessionSeq) return;
     const SR = speechRecFactory();
     if (!SR) { stop(); return; }
+    stopRecogOnly();
     const rec = new SR();
     recog = rec;
     rec.lang = activeLang;
-    rec.continuous = false;
+    rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
-    let finalText = '';
-    let handled = false;
-    onInterim('');
+    lastFinalIndex = -1;
+    lastInterimSrc = '';
+    let pendingInterim = '';
     onPhase('listening');
 
     rec.onresult = ev => {
-      if (!active || mySeq !== sessionSeq) return;
+      if (!active || mySeq !== sessionSeq || speakingNow) return;
+      let newFinal = '';
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const txt = ev.results[i][0]?.transcript || '';
-        if (ev.results[i].isFinal) finalText += txt;
-        else interim += txt;
+        const res = ev.results[i];
+        const txt = (res[0] && res[0].transcript) || '';
+        if (res.isFinal) {
+          if (i > lastFinalIndex) {
+            lastFinalIndex = i;
+            newFinal += txt;
+          }
+        } else {
+          interim += txt;
+        }
       }
-      const combined = (finalText + ' ' + interim).trim();
-      onInterim(combined);
-      if (combined) onPhase('hearing');
+      pendingInterim = interim.trim();
+      if (newFinal.trim()) {
+        finalizeUtterance(newFinal.trim(), mySeq);
+      } else if (pendingInterim) {
+        onPhase('hearing');
+        clearTimeout(interimTimer);
+        interimTimer = setTimeout(() => translateInterim(pendingInterim, mySeq), 260);
+      }
     };
 
     rec.onerror = ev => {
@@ -122,39 +215,18 @@ export function createInstantSpeechAdapter({
       }
     };
 
-    rec.onend = async () => {
-      if (handled || !active || mySeq !== sessionSeq) return;
-      handled = true;
+    rec.onend = () => {
+      if (!active || mySeq !== sessionSeq || speakingNow) return;
       recog = null;
-      const spoken = (finalText || '').trim();
-      onInterim('');
-      if (!spoken) {
-        if (active && mySeq === sessionSeq && getContinuous()) {
-          resumeTimer = setTimeout(() => beginTurn(mySeq), 220);
-        } else {
-          stop();
-        }
+      if (pendingInterim) {
+        const txt = pendingInterim;
+        pendingInterim = '';
+        finalizeUtterance(txt, mySeq);
         return;
       }
-      const srcLang = activeLang;
-      const tgtLang = oppositeLang(srcLang);
-      onPhase('translating');
-      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      try {
-        const out = await translateFn(spoken, srcLang, tgtLang);
-        if (!active || mySeq !== sessionSeq) return;
-        const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
-        onTurn({ srcLang, srcText: spoken, tgtLang, tgtText: out, ms });
-        onPhase('speaking', tgtLang);
-        await audio.speak(out, tgtLang);
-      } catch (err) {
-        if (mySeq !== sessionSeq) return;
-        onError((err && err.message) || 'Translation failed');
-      }
-      if (!active || mySeq !== sessionSeq) return;
-      /* Stay locked on activeLang (NO auto-flip) until the user touches the opposite area */
       if (getContinuous()) {
-        resumeTimer = setTimeout(() => beginTurn(mySeq), 180);
+        /* Gentle restart only if OS closed the continuous stream (e.g. after long silence) */
+        resumeTimer = setTimeout(() => beginSession(mySeq), 350);
       } else {
         stop();
       }

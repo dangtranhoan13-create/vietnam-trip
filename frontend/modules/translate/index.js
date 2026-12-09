@@ -1,7 +1,7 @@
-/* Deep Translate Module — Single small interface hiding audio codec, 3 adapters, VAD, prefs & Apple 2-area UI.
+/* Deep Translate Module — Single small interface hiding audio codec, 3 adapters, VAD, prefs & UI.
  * Public Interface:
  *   getKey(), setKey(k), getKeyState(), render(el), handleAction(act, el), stop(clearErr),
- *   touchArea(lang), getState()
+ *   setDirection(lang), toggleInstant(), setMuted(v), getState()
  */
 import { TR_RATES, cleanGeminiKey, detectTextLang, langFlag, langName, nextRate, oppositeLang } from './parsers.js';
 import { createAudioEngine, pickRecorderMime, speechRecClass } from './audio-codec.js';
@@ -46,11 +46,11 @@ export function createTranslateModule({
   const state = {
     active: false,
     phase: 'idle', // idle | listening | hearing | translating | speaking
-    dualLang: 'zh-TW',
-    engine: savedPref.engine === 'auto' ? 'auto' : 'instant', // default to Apple 2-area Split Instant when supported
+    dualLang: savedPref.dualLang === 'zh-TW' ? 'zh-TW' : 'vi-VN',
+    engine: savedPref.engine === 'auto' ? 'auto' : 'instant',
     faceToFace: !!savedPref.faceToFace,
     continuous: true,
-    muted: false,
+    muted: !!savedPref.muted,
     rate: TR_RATES.includes(savedPref.rate) ? savedPref.rate : 1.15,
     pauseMs: savedPref.pauseMs === 1000 ? 1000 : 600,
     keyOpen: false,
@@ -60,6 +60,9 @@ export function createTranslateModule({
     keyOk: false,
     typeDir: 'auto',
     interim: '',
+    liveTarget: '',
+    liveTargetLang: '',
+    liveTargetFinal: false,
     error: '',
     history: (() => {
       try {
@@ -93,6 +96,8 @@ export function createTranslateModule({
         rate: state.rate,
         pauseMs: state.pauseMs,
         engine: state.engine,
+        dualLang: state.dualLang,
+        muted: state.muted,
         faceToFace: state.faceToFace,
       }));
     } catch { }
@@ -152,22 +157,56 @@ export function createTranslateModule({
     refreshUI();
   }
 
+  function patchInstantScreenLive() {
+    if (!mountEl || usingAuto()) return;
+    const screen = mountEl.querySelector('#trBigScreen');
+    const txtEl = mountEl.querySelector('#trScreenText');
+    const pillEl = mountEl.querySelector('#trScreenPill');
+    const tgtLang = oppositeLang(state.dualLang);
+    const phaseCls = !state.active
+      ? ''
+      : (state.phase === 'listening' || state.phase === 'hearing' ? 'listening'
+        : state.phase === 'translating' ? 'translating'
+          : state.phase === 'speaking' ? 'speaking' : '');
+    if (screen) {
+      screen.className = `tr-big-screen ${state.faceToFace ? 'flipped' : ''} ${phaseCls}`;
+    }
+    if (pillEl) {
+      const pillText = !state.active
+        ? 'Ready'
+        : state.phase === 'hearing' ? 'Translating live…'
+          : state.phase === 'listening' ? `Listening (${state.dualLang === 'vi-VN' ? 'VN' : 'TW'})…`
+            : state.phase === 'translating' ? 'Translating…'
+              : state.phase === 'speaking' ? 'Speaking…' : 'Ready';
+      pillEl.innerHTML = (phaseCls === 'listening' ? '<span class="tr-dot"></span>' : '') + esc(pillText);
+    }
+    if (txtEl && state.liveTarget && state.liveTargetLang === tgtLang) {
+      txtEl.textContent = state.liveTarget;
+      txtEl.className = state.liveTargetFinal ? 'tr-screen-text' : 'tr-screen-text live';
+    }
+  }
+
   const instantAdapter = createInstantSpeechAdapter({
     audio,
     getContinuous: () => state.continuous,
+    getMuted: () => state.muted,
     speechRecFactory,
     translateFn: (txt, sl, tl) => translateFreeImpl(txt, sl, tl, { fetchImpl: fetchImpl || fetch }),
-    onPhase: (phase, tgtLang) => {
+    onPhase: phase => {
       state.phase = phase;
-      const msg = phase === 'speaking' && tgtLang ? `Speaking ${langFlag(tgtLang)} ${langName(tgtLang)}…` : undefined;
-      updateLiveUI(msg);
+      patchInstantScreenLive();
     },
-    onInterim: txt => {
-      state.interim = txt;
-      updateLiveUI();
+    onLiveTarget: (text, { isFinal, tgtLang }) => {
+      state.liveTarget = text;
+      state.liveTargetLang = tgtLang;
+      state.liveTargetFinal = !!isFinal;
+      patchInstantScreenLive();
     },
     onTurn: t => {
       state.error = '';
+      state.liveTarget = t.tgtText;
+      state.liveTargetLang = t.tgtLang;
+      state.liveTargetFinal = true;
       addTurn(t);
     },
     onError: (msg, opts) => {
@@ -179,8 +218,7 @@ export function createTranslateModule({
     onStopped: () => {
       state.active = false;
       state.phase = 'idle';
-      state.interim = '';
-      updateLiveUI();
+      refreshUI();
     },
   });
 
@@ -224,20 +262,18 @@ export function createTranslateModule({
   });
 
   function statusText() {
-    const useAuto = usingAuto();
     if (state.error) return state.error;
-    if (state.phase === 'listening') return useAuto ? 'Listening… speak 🇹🇼 TW or 🇻🇳 VN' : `Listening (${langName(state.dualLang)})…`;
+    if (state.phase === 'listening') return 'Listening… speak 🇹🇼 TW or 🇻🇳 VN';
     if (state.phase === 'hearing') return 'Hearing speech… pause or tap mic to send';
-    if (state.phase === 'translating') return useAuto ? 'Translating… (tap mic to cancel)' : 'Translating…';
+    if (state.phase === 'translating') return 'Translating… (tap mic to cancel)';
     if (state.phase === 'speaking') return 'Speaking translation… (mic paused)';
-    return useAuto ? 'Tap Start — auto-detects 🇹🇼 TW & 🇻🇳 VN' : 'Touch either area to speak';
+    return 'Tap Start — auto-detects 🇹🇼 TW & 🇻🇳 VN';
   }
 
   function updateLiveUI(customMsg) {
     if (!mountEl) return;
     if (!usingAuto()) {
-      /* In Apple Split Instant mode, re-render the lightweight split board & feed cleanly */
-      refreshUI();
+      patchInstantScreenLive();
       return;
     }
     const st = mountEl.querySelector('#trStatus');
@@ -296,14 +332,14 @@ export function createTranslateModule({
     state.interim = '';
     hasSpeech = false;
     state.phase = 'idle';
-    updateLiveUI();
+    refreshUI();
   }
 
   function startHttpAutoFallback(reasonMsg) {
     if (!state.active || !stream) return;
     if (typeof MediaRecorder === 'undefined') {
       stop(false);
-      state.error = reasonMsg || 'Audio recording unsupported — use Split Instant or the text bar below.';
+      state.error = reasonMsg || 'Audio recording unsupported — use Instant mode or the text bar below.';
       refreshUI();
       return;
     }
@@ -536,23 +572,43 @@ export function createTranslateModule({
     else startAuto();
   }
 
-  /* Apple 2-area touch logic:
-   * - Touching an inactive area switches directly to that language and starts listening (stays locked there!).
-   * - Touching the ALREADY-ACTIVE area while hearing forces immediate send; while silent/idle stops cleanly.
-   */
-  function touchArea(lang) {
-    const target = lang === 'vi-VN' ? 'vi-VN' : 'zh-TW';
-    audio.unlock(true);
-    if (state.active && !usingAuto() && state.dualLang === target) {
-      if (state.interim) forceSendTurn();
-      else stop(true);
+  function setDirection(lang) {
+    const target = lang === 'zh-TW' ? 'zh-TW' : 'vi-VN';
+    if (state.dualLang === target) return;
+    const wasListening = state.active && !usingAuto();
+    if (wasListening) stop(true);
+    state.dualLang = target;
+    state.liveTarget = '';
+    state.liveTargetLang = oppositeLang(target);
+    state.liveTargetFinal = false;
+    savePref();
+    if (wasListening) {
+      audio.unlock(!state.muted);
+      state.active = true;
+      if (!instantAdapter.start(target)) state.active = false;
+    }
+    refreshUI();
+  }
+
+  function toggleInstant() {
+    if (state.active && !usingAuto()) {
+      stop(true);
       return;
     }
+    audio.unlock(!state.muted);
     stop(true);
-    state.dualLang = target;
+    state.liveTarget = '';
+    state.liveTargetLang = oppositeLang(state.dualLang);
+    state.liveTargetFinal = false;
     state.active = true;
-    const ok = instantAdapter.start(target);
-    if (!ok) state.active = false;
+    if (!instantAdapter.start(state.dualLang)) state.active = false;
+    refreshUI();
+  }
+
+  function setMuted(muted) {
+    state.muted = !!muted;
+    savePref();
+    if (state.muted) audio.stopAll();
     refreshUI();
   }
 
@@ -567,7 +623,7 @@ export function createTranslateModule({
       state.keyOpen = false;
       refreshUI();
       onSettingsRefresh();
-      toast('Gemini key cleared — using Split Instant mode');
+      toast('Gemini key cleared — using Instant mode');
       return;
     }
     state.keyTesting = true;
@@ -603,7 +659,7 @@ export function createTranslateModule({
       toast('Need internet to translate');
       return;
     }
-    audio.unlock(true);
+    audio.unlock(!state.muted);
     const dir = sel ? sel.value : 'auto';
     state.typeDir = dir;
     if (inp) inp.value = '';
@@ -627,10 +683,15 @@ export function createTranslateModule({
       state.interim = '';
       if (res.tgtText) {
         const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+        state.liveTarget = res.tgtText;
+        state.liveTargetLang = res.tgtLang;
+        state.liveTargetFinal = true;
         addTurn({ srcLang: res.srcLang, srcText: res.srcText, tgtLang: res.tgtLang, tgtText: res.tgtText, ms });
-        state.phase = 'speaking';
-        updateLiveUI(`Speaking ${langFlag(res.tgtLang)} ${langName(res.tgtLang)}…`);
-        await audio.speak(res.tgtText, res.tgtLang);
+        if (!state.muted) {
+          state.phase = 'speaking';
+          updateLiveUI(`Speaking ${langFlag(res.tgtLang)} ${langName(res.tgtLang)}…`);
+          await audio.speak(res.tgtText, res.tgtLang);
+        }
       }
     } catch (err) {
       state.interim = '';
@@ -638,7 +699,7 @@ export function createTranslateModule({
       toast(state.error, 4000);
     }
     state.phase = 'idle';
-    updateLiveUI();
+    refreshUI();
   }
 
   function render(el) {
@@ -661,18 +722,20 @@ export function createTranslateModule({
   function handleAction(act, el) {
     const id = el && el.dataset ? el.dataset.id : '';
     switch (act) {
-      case 'tr-area':
-      case 'tr-dual-start':
-        touchArea(el && el.dataset ? el.dataset.lang : 'zh-TW');
+      case 'tr-set-dir':
+        setDirection(el && el.dataset ? el.dataset.lang : 'vi-VN');
+        return true;
+      case 'tr-instant-toggle':
+        toggleInstant();
         return true;
       case 'tr-flip-180':
         state.faceToFace = !state.faceToFace;
         savePref();
         refreshUI();
-        toast(state.faceToFace ? '↻ Top area rotated 180° for face-to-face' : '↻ Normal orientation', 1600);
+        toast(state.faceToFace ? '↻ Screen rotated 180°' : '↻ Normal orientation', 1500);
         return true;
       case 'tr-start':
-        audio.unlock(true);
+        audio.unlock(!state.muted);
         if (!state.active) startAuto();
         else if (state.phase === 'hearing' || state.phase === 'listening') forceSendTurn();
         else if (state.phase === 'translating' || state.phase === 'speaking') cancelBusyAndListen();
@@ -684,7 +747,7 @@ export function createTranslateModule({
           state.engine = eng;
           savePref();
           refreshUI();
-          toast(eng === 'instant' ? '⚡ Split Instant (0.3s)' : '🎙️ Live Auto (0.7s)', 1600);
+          toast(eng === 'instant' ? '⚡ Instant Big Screen (0.3s)' : '🎙️ Live Auto (0.7s)', 1600);
         }
         return true;
       }
@@ -714,9 +777,8 @@ export function createTranslateModule({
         saveAndVerifyKey('', 'clear');
         return true;
       case 'tr-mute':
-        state.muted = !state.muted;
-        if (state.muted) audio.stopAll();
-        refreshUI();
+        setMuted(!state.muted);
+        toast(state.muted ? '🔇 Text only (speaker OFF)' : '🔊 Speaker ON (phone / headphones)', 1600);
         return true;
       case 'tr-speed':
         state.rate = nextRate(state.rate);
@@ -750,6 +812,7 @@ export function createTranslateModule({
       }
       case 'tr-clear-hist':
         state.history = [];
+        state.liveTarget = '';
         saveHist();
         if (mountEl) {
           const feed = mountEl.querySelector('#trFeed');
@@ -779,7 +842,9 @@ export function createTranslateModule({
     render,
     handleAction,
     stop,
-    touchArea,
+    setDirection,
+    toggleInstant,
+    setMuted,
     getState: () => ({ ...state }),
   };
 }
