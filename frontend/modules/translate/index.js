@@ -3,12 +3,19 @@
  *   getKey(), setKey(k), getKeyState(), render(el), handleAction(act, el), stop(clearErr),
  *   setDirection(lang), toggleInstant(), setMuted(v), getState()
  */
-import { TR_RATES, cleanGeminiKey, detectTextLang, langFlag, langName, nextRate, oppositeLang } from './parsers.js';
+import { TR_RATES, cleanGeminiKey, detectTextLang, langFlag, langName, nextRate, oppositeLang, splitSentences } from './parsers.js';
 import { createAudioEngine, pickRecorderMime, speechRecClass } from './audio-codec.js';
 import { createInstantSpeechAdapter, translateFree } from './adapters/instant-speech.js';
 import { createGeminiHttpAdapter } from './adapters/gemini-http.js';
 import { createGeminiLiveAdapter } from './adapters/gemini-live.js';
-import { openBigTextDialog, renderFeedHtml, renderTranslateView } from './ui.js';
+import {
+  buildScreenActsHtml,
+  buildScreenMeta,
+  openBigTextDialog,
+  renderFeedHtml,
+  renderScriptLinesHtml,
+  renderTranslateView,
+} from './ui.js';
 
 const GEMINI_KEY_STORE = 'vn-trip-planner-gemini-key';
 
@@ -23,6 +30,7 @@ export function createTranslateModule({
   speechRecFactory = speechRecClass,
   translateFreeImpl = translateFree,
   WebSocketImpl = typeof WebSocket !== 'undefined' ? WebSocket : null,
+  getUserMediaImpl = null,
 } = {}) {
   const HIST_STORE = storeKey + '-tr-hist';
   const PREF_STORE = storeKey + '-tr-pref';
@@ -42,6 +50,26 @@ export function createTranslateModule({
   const savedPref = (() => {
     try { return JSON.parse((storage && storage.getItem(PREF_STORE)) || '{}') || {}; } catch { return {}; }
   })();
+
+  const initialHistory = (() => {
+    try {
+      const raw = JSON.parse((storage && storage.getItem(HIST_STORE)) || '[]');
+      return Array.isArray(raw) ? raw.slice(0, 30) : [];
+    } catch { return []; }
+  })();
+
+  function buildInitialScreenLines(hist) {
+    const out = [];
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const h = hist[i];
+      if (!h || !h.tgtText) continue;
+      const parts = splitSentences(h.tgtText);
+      for (let j = 0; j < parts.length; j++) {
+        out.push({ id: `${h.id || 'ln'}-${j}`, tgtLang: h.tgtLang, text: parts[j], time: h.time || '' });
+      }
+    }
+    return out.slice(-40);
+  }
 
   const state = {
     active: false,
@@ -64,12 +92,8 @@ export function createTranslateModule({
     liveTargetLang: '',
     liveTargetFinal: false,
     error: '',
-    history: (() => {
-      try {
-        const raw = JSON.parse((storage && storage.getItem(HIST_STORE)) || '[]');
-        return Array.isArray(raw) ? raw.slice(0, 30) : [];
-      } catch { return []; }
-    })(),
+    history: initialHistory,
+    screenLines: buildInitialScreenLines(initialHistory),
   };
 
   let mountEl = null;
@@ -88,6 +112,8 @@ export function createTranslateModule({
   let noiseFloor = 0.015;
   let calibFrames = 0;
   let calibSum = 0;
+  let activeMicDirection = 'auto';
+  let userScrolledUp = false;
 
   function savePref() {
     try {
@@ -112,8 +138,20 @@ export function createTranslateModule({
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
 
+  function resolveGetUserMedia() {
+    if (typeof getUserMediaImpl === 'function') return getUserMediaImpl;
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      return constraints => navigator.mediaDevices.getUserMedia(constraints);
+    }
+    return null;
+  }
+
+  function canUseSilentMic() {
+    return !!getKey() && !!resolveGetUserMedia();
+  }
+
   function usingAuto() {
-    return !!getKey() && (state.engine === 'auto' || !speechRecFactory());
+    return !!getKey() && state.engine === 'auto';
   }
 
   function setMicTracks(enabled) {
@@ -131,6 +169,158 @@ export function createTranslateModule({
     fetchImpl: fetchImpl || undefined,
   });
 
+  function scrollScriptToBottom(smooth = true) {
+    if (!mountEl) return;
+    const body = mountEl.querySelector('#trScriptBody');
+    const jump = mountEl.querySelector('#trScrollJump');
+    if (jump) jump.hidden = !userScrolledUp;
+    if (!body || userScrolledUp) return;
+    const go = () => {
+      try {
+        if (typeof body.scrollTo === 'function') {
+          body.scrollTo({ top: body.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+        } else {
+          body.scrollTop = body.scrollHeight;
+        }
+      } catch {
+        body.scrollTop = body.scrollHeight;
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+    else go();
+  }
+
+  function handleScriptScroll() {
+    if (!mountEl) return;
+    const body = mountEl.querySelector('#trScriptBody');
+    const jump = mountEl.querySelector('#trScrollJump');
+    if (!body) return;
+    const gap = body.scrollHeight - body.scrollTop - body.clientHeight;
+    userScrolledUp = gap > 44;
+    if (jump) jump.hidden = !userScrolledUp;
+  }
+
+  function appendSentencesToScreen(turn) {
+    const parts = splitSentences(turn.tgtText);
+    const added = [];
+    for (let i = 0; i < parts.length; i++) {
+      const text = parts[i];
+      const prevForLang = [...state.screenLines].reverse().find(l => l.tgtLang === turn.tgtLang);
+      if (prevForLang && prevForLang.text === text) continue;
+      const item = { id: `${turn.id}-${i}`, tgtLang: turn.tgtLang, text, time: turn.time };
+      state.screenLines.push(item);
+      added.push(item);
+    }
+    if (state.screenLines.length > 60) state.screenLines = state.screenLines.slice(-60);
+    return added;
+  }
+
+  function patchInstantScreenLive() {
+    if (!mountEl || usingAuto()) return;
+    const screen = mountEl.querySelector('#trBigScreen');
+    const pillEl = mountEl.querySelector('#trScreenPill');
+    const listEl = mountEl.querySelector('#trScriptList');
+    const bodyEl = mountEl.querySelector('#trScriptBody');
+    const tgtLang = oppositeLang(state.dualLang);
+    const phaseCls = !state.active
+      ? ''
+      : (state.phase === 'listening' || state.phase === 'hearing' ? 'listening'
+        : state.phase === 'translating' ? 'translating'
+          : state.phase === 'speaking' ? 'speaking' : '');
+    if (screen) {
+      screen.className = `tr-big-screen ${state.faceToFace ? 'flipped' : ''} ${phaseCls}`;
+    }
+    if (pillEl) {
+      const pillText = !state.active
+        ? 'Ready'
+        : state.phase === 'hearing' ? 'Hearing…'
+          : state.phase === 'listening' ? `Listening (${state.dualLang === 'vi-VN' ? 'VN' : 'TW'})…`
+            : state.phase === 'translating' ? 'Translating…'
+              : state.phase === 'speaking' ? 'Speaking…' : 'Ready';
+      pillEl.innerHTML = (phaseCls === 'listening' ? '<span class="tr-dot"></span>' : '') + esc(pillText);
+    }
+    if (!listEl) return;
+    const hasLive = Boolean(state.liveTarget && state.liveTargetLang === tgtLang && !state.liveTargetFinal);
+    if (!hasLive) {
+      listEl.querySelectorAll('[data-live-part]').forEach(n => n.remove());
+      return;
+    }
+    const emptyEl = listEl.querySelector('#trScreenEmpty');
+    if (emptyEl) emptyEl.remove();
+    listEl.classList.remove('empty-wrap');
+    if (bodyEl) bodyEl.classList.add('has-lines');
+    listEl.querySelectorAll('.tr-line.latest').forEach(n => {
+      n.classList.remove('latest');
+      n.classList.add('past');
+    });
+    const liveParts = splitSentences(state.liveTarget);
+    const existingLive = [...listEl.querySelectorAll('[data-live-part]')];
+    liveParts.forEach((txt, idx) => {
+      const cls = idx === liveParts.length - 1 ? 'tr-line live' : 'tr-line past';
+      let node = existingLive[idx];
+      if (!node && typeof document !== 'undefined') {
+        node = document.createElement('div');
+        node.setAttribute('data-live-part', String(idx));
+        listEl.appendChild(node);
+      }
+      if (node) {
+        if (node.className !== cls) node.className = cls;
+        if (node.textContent !== txt) node.textContent = txt;
+      }
+    });
+    for (let i = liveParts.length; i < existingLive.length; i++) existingLive[i].remove();
+    scrollScriptToBottom(true);
+  }
+
+  function patchCommittedScreenTurn(turn, addedLines) {
+    if (!mountEl || usingAuto()) return false;
+    const listEl = mountEl.querySelector('#trScriptList');
+    const bodyEl = mountEl.querySelector('#trScriptBody');
+    if (!listEl) return false;
+
+    const tgtLang = oppositeLang(state.dualLang);
+    if (turn.tgtLang === tgtLang) {
+      const emptyEl = listEl.querySelector('#trScreenEmpty');
+      if (emptyEl) emptyEl.remove();
+      listEl.querySelectorAll('[data-live-part]').forEach(n => n.remove());
+      if (addedLines.length) {
+        listEl.classList.remove('empty-wrap');
+        if (bodyEl) bodyEl.classList.add('has-lines');
+        listEl.querySelectorAll('.tr-line.latest').forEach(n => {
+          n.classList.remove('latest');
+          n.classList.add('past');
+        });
+        addedLines.forEach((line, idx) => {
+          if (typeof document === 'undefined') return;
+          const div = document.createElement('div');
+          div.className = idx === addedLines.length - 1 ? 'tr-line latest' : 'tr-line past';
+          div.setAttribute('data-line-id', line.id);
+          div.textContent = line.text;
+          listEl.appendChild(div);
+        });
+        /* Keep DOM tidy to last 60 lines */
+        const domLines = listEl.querySelectorAll('[data-line-id]');
+        if (domLines.length > 60) {
+          for (let i = 0; i < domLines.length - 60; i++) domLines[i].remove();
+        }
+      }
+      const latestForTgt = state.history.find(h => h.tgtLang === tgtLang) || null;
+      const metaEl = mountEl.querySelector('#trScreenMeta');
+      if (metaEl) metaEl.textContent = buildScreenMeta({ latestForTgt, muted: state.muted, hasKey: !!getKey() });
+      const actsEl = mountEl.querySelector('#trScreenActs');
+      if (actsEl) {
+        const hasLines = state.screenLines.some(l => l.tgtLang === tgtLang);
+        actsEl.innerHTML = buildScreenActsHtml({ latestForTgt, faceToFace: state.faceToFace, hasLines });
+      }
+      scrollScriptToBottom(true);
+    }
+
+    const feedEl = mountEl.querySelector('#trFeed');
+    if (feedEl) feedEl.innerHTML = renderFeedHtml(state.history, esc);
+    patchInstantScreenLive();
+    return true;
+  }
+
   function addTurn({ srcLang, srcText, tgtLang, tgtText, ms = 0 }) {
     const turn = {
       id: 'tr' + uid(),
@@ -144,8 +334,12 @@ export function createTranslateModule({
     if (!turn.tgtText) return null;
     state.history.unshift(turn);
     if (state.history.length > 30) state.history = state.history.slice(0, 30);
+    const addedLines = appendSentencesToScreen(turn);
+    state.liveTarget = turn.tgtText;
+    state.liveTargetLang = turn.tgtLang;
+    state.liveTargetFinal = true;
     saveHist();
-    refreshUI();
+    if (!patchCommittedScreenTurn(turn, addedLines)) refreshUI();
     return turn;
   }
 
@@ -154,36 +348,9 @@ export function createTranslateModule({
     if (!t) return;
     Object.assign(t, patch);
     saveHist();
-    refreshUI();
-  }
-
-  function patchInstantScreenLive() {
-    if (!mountEl || usingAuto()) return;
-    const screen = mountEl.querySelector('#trBigScreen');
-    const txtEl = mountEl.querySelector('#trScreenText');
-    const pillEl = mountEl.querySelector('#trScreenPill');
-    const tgtLang = oppositeLang(state.dualLang);
-    const phaseCls = !state.active
-      ? ''
-      : (state.phase === 'listening' || state.phase === 'hearing' ? 'listening'
-        : state.phase === 'translating' ? 'translating'
-          : state.phase === 'speaking' ? 'speaking' : '');
-    if (screen) {
-      screen.className = `tr-big-screen ${state.faceToFace ? 'flipped' : ''} ${phaseCls}`;
-    }
-    if (pillEl) {
-      const pillText = !state.active
-        ? 'Ready'
-        : state.phase === 'hearing' ? 'Translating live…'
-          : state.phase === 'listening' ? `Listening (${state.dualLang === 'vi-VN' ? 'VN' : 'TW'})…`
-            : state.phase === 'translating' ? 'Translating…'
-              : state.phase === 'speaking' ? 'Speaking…' : 'Ready';
-      pillEl.innerHTML = (phaseCls === 'listening' ? '<span class="tr-dot"></span>' : '') + esc(pillText);
-    }
-    if (txtEl && state.liveTarget && state.liveTargetLang === tgtLang) {
-      txtEl.textContent = state.liveTarget;
-      txtEl.className = state.liveTargetFinal ? 'tr-screen-text' : 'tr-screen-text live';
-    }
+    const feedEl = mountEl && mountEl.querySelector('#trFeed');
+    if (feedEl && !usingAuto()) feedEl.innerHTML = renderFeedHtml(state.history, esc);
+    else refreshUI();
   }
 
   const instantAdapter = createInstantSpeechAdapter({
@@ -204,9 +371,6 @@ export function createTranslateModule({
     },
     onTurn: t => {
       state.error = '';
-      state.liveTarget = t.tgtText;
-      state.liveTargetLang = t.tgtLang;
-      state.liveTargetFinal = true;
       addTurn(t);
     },
     onError: (msg, opts) => {
@@ -227,6 +391,7 @@ export function createTranslateModule({
     getKey,
     getPauseMs: () => state.pauseMs,
     getContinuous: () => state.continuous,
+    getMuted: () => state.muted,
     WebSocketImpl,
     onPhase: (phase, msg) => {
       if (state.phase !== phase || msg) {
@@ -236,7 +401,13 @@ export function createTranslateModule({
     },
     onInterim: txt => {
       state.interim = txt;
-      updateLiveUI();
+      if (usingAuto()) updateLiveUI();
+    },
+    onLiveTarget: (text, { isFinal, tgtLang }) => {
+      state.liveTarget = text;
+      state.liveTargetLang = tgtLang;
+      state.liveTargetFinal = !!isFinal;
+      patchInstantScreenLive();
     },
     onLevel: lvl => {
       const mic = mountEl && mountEl.querySelector('#trMicBtn');
@@ -330,6 +501,8 @@ export function createTranslateModule({
     analyser = null;
     audio.stopAll();
     state.interim = '';
+    state.liveTarget = '';
+    state.liveTargetFinal = false;
     hasSpeech = false;
     state.phase = 'idle';
     refreshUI();
@@ -442,6 +615,7 @@ export function createTranslateModule({
     if (!hasSpeech || !blob || blob.size < 500) { beginHttpAutoTurn(); return; }
     setMicTracks(false);
     const mySeq = ++turnSeq;
+    const lockedDir = activeMicDirection;
     state.interim = '';
     state.phase = 'translating';
     updateLiveUI();
@@ -451,21 +625,34 @@ export function createTranslateModule({
     let speakPromise = null;
     try {
       const res = await httpAdapter.translateAudio(blob, mime, {
+        direction: lockedDir,
         isCancelled: () => !state.active || turnSeq !== mySeq,
         onPartial: p => {
           if (!state.active || turnSeq !== mySeq) return;
           state.interim = p;
-          updateLiveUI();
+          if (!usingAuto()) {
+            const tgtLang = lockedDir === 'auto' ? detectTextLang(p) : oppositeLang(lockedDir);
+            state.liveTarget = p;
+            state.liveTargetLang = tgtLang;
+            state.liveTargetFinal = false;
+            patchInstantScreenLive();
+          } else {
+            updateLiveUI();
+          }
         },
         onLine1: first => {
           if (!state.active || turnSeq !== mySeq || !first.tgtText) return;
           const ttfs = performance.now() - t0;
           state.error = '';
           state.interim = '';
-          streamedTurn = addTurn({ srcLang: first.srcLang, srcText: '…', tgtLang: first.tgtLang, tgtText: first.tgtText, ms: ttfs });
-          state.phase = 'speaking';
-          updateLiveUI(`Speaking ${langFlag(first.tgtLang)} ${langName(first.tgtLang)}…`);
-          speakPromise = audio.speak(first.tgtText, first.tgtLang);
+          const srcLang = lockedDir === 'auto' ? first.srcLang : lockedDir;
+          const tgtLang = lockedDir === 'auto' ? first.tgtLang : oppositeLang(lockedDir);
+          streamedTurn = addTurn({ srcLang, srcText: '…', tgtLang, tgtText: first.tgtText, ms: ttfs });
+          if (!state.muted) {
+            state.phase = 'speaking';
+            updateLiveUI(`Speaking ${langFlag(tgtLang)} ${langName(tgtLang)}…`);
+            speakPromise = audio.speak(first.tgtText, tgtLang);
+          }
         },
       });
       if (!state.active || turnSeq !== mySeq) return;
@@ -475,10 +662,14 @@ export function createTranslateModule({
         if (speakPromise) await speakPromise;
       } else if (res.tgtText) {
         state.error = '';
-        addTurn({ srcLang: res.srcLang, srcText: res.srcText || '(voice)', tgtLang: res.tgtLang, tgtText: res.tgtText, ms: performance.now() - t0 });
-        state.phase = 'speaking';
-        updateLiveUI(`Speaking ${langFlag(res.tgtLang)} ${langName(res.tgtLang)}…`);
-        await audio.speak(res.tgtText, res.tgtLang);
+        const srcLang = lockedDir === 'auto' ? res.srcLang : lockedDir;
+        const tgtLang = lockedDir === 'auto' ? res.tgtLang : oppositeLang(lockedDir);
+        addTurn({ srcLang, srcText: res.srcText || '(voice)', tgtLang, tgtText: res.tgtText, ms: performance.now() - t0 });
+        if (!state.muted) {
+          state.phase = 'speaking';
+          updateLiveUI(`Speaking ${langFlag(tgtLang)} ${langName(tgtLang)}…`);
+          await audio.speak(res.tgtText, tgtLang);
+        }
       }
     } catch (err) {
       if (turnSeq !== mySeq) return;
@@ -499,31 +690,34 @@ export function createTranslateModule({
     }
     if (!state.active || turnSeq !== mySeq) return;
     if (state.continuous) {
-      resumeTimer = setTimeout(() => { if (state.active) beginHttpAutoTurn(); }, hadTransientErr ? 1500 : 220);
+      resumeTimer = setTimeout(() => { if (state.active) beginHttpAutoTurn(); }, hadTransientErr ? 1500 : 120);
     } else {
       stop(false);
     }
   }
 
-  async function startAuto() {
+  async function startSilentMic(direction = 'auto') {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       state.error = 'Need internet connection for live translation.';
       updateLiveUI();
       return;
     }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const gum = resolveGetUserMedia();
+    if (!gum) {
       state.error = (typeof window !== 'undefined' && window.isSecureContext === false)
         ? 'Microphone requires HTTPS — open the https:// app link (not plain http://).'
         : 'Microphone not available in this browser.';
       updateLiveUI();
       return;
     }
+    activeMicDirection = direction === 'vi-VN' || direction === 'zh-TW' ? direction : 'auto';
     state.error = '';
     state.active = true;
     state.phase = 'listening';
-    updateLiveUI('Opening microphone…');
+    refreshUI();
+    if (usingAuto()) updateLiveUI('Opening microphone…');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      stream = await gum({
         audio: {
           channelCount: { ideal: 1 },
           sampleRate: { ideal: 16000 },
@@ -534,17 +728,22 @@ export function createTranslateModule({
       });
       if (!state.active) { stop(); return; }
       const ctx = audio.ensureContext();
-      if (ctx && ctx.state === 'suspended') await ctx.resume();
+      if (!ctx) throw new Error('Audio playback context unavailable');
+      if (ctx.state === 'suspended') await ctx.resume();
       sourceNode = ctx.createMediaStreamSource(stream);
       analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
       sourceNode.connect(analyser);
-      liveAdapter.start(sourceNode, ctx);
+      liveAdapter.start(sourceNode, ctx, { direction: activeMicDirection });
     } catch (err) {
       stop(false);
       state.error = 'Mic permission denied or unavailable: ' + ((err && err.message) || 'check browser settings');
-      updateLiveUI();
+      refreshUI();
     }
+  }
+
+  function startAuto() {
+    return startSilentMic('auto');
   }
 
   function forceSendTurn() {
@@ -576,14 +775,27 @@ export function createTranslateModule({
     const target = lang === 'zh-TW' ? 'zh-TW' : 'vi-VN';
     if (state.dualLang === target) return;
     const wasListening = state.active && !usingAuto();
-    if (wasListening) stop(true);
+    const keepSilentStream = wasListening && !!stream && !!sourceNode && liveAdapter.isActive();
     state.dualLang = target;
     state.liveTarget = '';
     state.liveTargetLang = oppositeLang(target);
     state.liveTargetFinal = false;
+    userScrolledUp = false;
     savePref();
+    if (keepSilentStream) {
+      activeMicDirection = target;
+      liveAdapter.start(sourceNode, audio.ensureContext(), { direction: target });
+      refreshUI();
+      return;
+    }
     if (wasListening) {
-      audio.unlock(!state.muted);
+      stop(true);
+      if (canUseSilentMic()) {
+        audio.unlock(!state.muted, true);
+        startSilentMic(target);
+        return;
+      }
+      audio.unlock(!state.muted, false);
       state.active = true;
       if (!instantAdapter.start(target)) state.active = false;
     }
@@ -595,11 +807,18 @@ export function createTranslateModule({
       stop(true);
       return;
     }
-    audio.unlock(!state.muted);
     stop(true);
     state.liveTarget = '';
     state.liveTargetLang = oppositeLang(state.dualLang);
     state.liveTargetFinal = false;
+    userScrolledUp = false;
+    if (canUseSilentMic()) {
+      /* Raw getUserMedia + Gemini Live: 100% silent on Android (zero SpeechRecognizer beep/tick) */
+      audio.unlock(!state.muted, true);
+      startSilentMic(state.dualLang);
+      return;
+    }
+    audio.unlock(!state.muted, false);
     state.active = true;
     if (!instantAdapter.start(state.dualLang)) state.active = false;
     refreshUI();
@@ -623,7 +842,7 @@ export function createTranslateModule({
       state.keyOpen = false;
       refreshUI();
       onSettingsRefresh();
-      toast('Gemini key cleared — using Instant mode');
+      toast('Gemini key cleared — using browser mic');
       return;
     }
     state.keyTesting = true;
@@ -659,7 +878,7 @@ export function createTranslateModule({
       toast('Need internet to translate');
       return;
     }
-    audio.unlock(!state.muted);
+    audio.unlock(!state.muted, false);
     const dir = sel ? sel.value : 'auto';
     state.typeDir = dir;
     if (inp) inp.value = '';
@@ -683,9 +902,6 @@ export function createTranslateModule({
       state.interim = '';
       if (res.tgtText) {
         const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
-        state.liveTarget = res.tgtText;
-        state.liveTargetLang = res.tgtLang;
-        state.liveTargetFinal = true;
         addTurn({ srcLang: res.srcLang, srcText: res.srcText, tgtLang: res.tgtLang, tgtText: res.tgtText, ms });
         if (!state.muted) {
           state.phase = 'speaking';
@@ -705,7 +921,7 @@ export function createTranslateModule({
   function render(el) {
     mountEl = el;
     const hasKey = !!getKey();
-    const canInstant = !!speechRecFactory();
+    const canInstant = !!speechRecFactory() || hasKey;
     const useAuto = usingAuto();
     renderTranslateView(el, {
       state: { ...state, key: getKey() },
@@ -715,8 +931,10 @@ export function createTranslateModule({
       esc,
       onKeySubmit: v => saveAndVerifyKey(v, 'translate'),
       onTypeSubmit: () => handleTypeTranslate(),
+      onScriptScroll: () => handleScriptScroll(),
     });
     if (useAuto) updateLiveUI();
+    else scrollScriptToBottom(false);
   }
 
   function handleAction(act, el) {
@@ -734,8 +952,21 @@ export function createTranslateModule({
         refreshUI();
         toast(state.faceToFace ? '↻ Screen rotated 180°' : '↻ Normal orientation', 1500);
         return true;
+      case 'tr-clear-screen': {
+        const tgtLang = oppositeLang(state.dualLang);
+        state.screenLines = state.screenLines.filter(l => l.tgtLang !== tgtLang);
+        state.liveTarget = '';
+        state.liveTargetFinal = false;
+        userScrolledUp = false;
+        refreshUI();
+        return true;
+      }
+      case 'tr-scroll-bottom':
+        userScrolledUp = false;
+        scrollScriptToBottom(true);
+        return true;
       case 'tr-start':
-        audio.unlock(!state.muted);
+        audio.unlock(!state.muted, true);
         if (!state.active) startAuto();
         else if (state.phase === 'hearing' || state.phase === 'listening') forceSendTurn();
         else if (state.phase === 'translating' || state.phase === 'speaking') cancelBusyAndListen();
@@ -747,7 +978,7 @@ export function createTranslateModule({
           state.engine = eng;
           savePref();
           refreshUI();
-          toast(eng === 'instant' ? '⚡ Instant Big Screen (0.3s)' : '🎙️ Live Auto (0.7s)', 1600);
+          toast(eng === 'instant' ? '🔇 Silent Sentence Screen' : '🎙️ Live Auto (TW ↔ VN)', 1600);
         }
         return true;
       }
@@ -789,9 +1020,11 @@ export function createTranslateModule({
       case 'tr-pause':
         state.pauseMs = state.pauseMs <= 650 ? 1000 : 600;
         savePref();
-        if (state.active && liveAdapter.isActive() && sourceNode) liveAdapter.start(sourceNode, audio.ensureContext());
+        if (state.active && liveAdapter.isActive() && sourceNode) {
+          liveAdapter.start(sourceNode, audio.ensureContext(), { direction: activeMicDirection });
+        }
         refreshUI();
-        toast(state.pauseMs <= 650 ? 'Fast pause: 0.6s ⚡' : 'Relaxed pause: 1.0s 🐢', 1400);
+        toast(state.pauseMs <= 650 ? 'Fast pause: 0.5s ⚡' : 'Relaxed pause: 0.9s 🐢', 1400);
         return true;
       case 'tr-cont':
         state.continuous = !state.continuous;
@@ -799,7 +1032,7 @@ export function createTranslateModule({
         return true;
       case 'tr-replay': {
         const m = state.history.find(x => x.id === id);
-        if (m) { audio.unlock(false); audio.speak(m.tgtText, m.tgtLang); }
+        if (m) { audio.unlock(true, false); audio.speak(m.tgtText, m.tgtLang); }
         return true;
       }
       case 'tr-big':
@@ -812,7 +1045,9 @@ export function createTranslateModule({
       }
       case 'tr-clear-hist':
         state.history = [];
+        state.screenLines = [];
         state.liveTarget = '';
+        userScrolledUp = false;
         saveHist();
         if (mountEl) {
           const feed = mountEl.querySelector('#trFeed');

@@ -15,11 +15,105 @@ export const TR_LIVE_SYS =
   'When you hear Vietnamese, speak ONLY the complete natural Taiwan Mandarin translation. ' +
   'Never explain, never answer questions yourself, never repeat the original language, and NEVER leave any foreign word untranslated.';
 
+export function liveSystemPrompt(direction = 'auto') {
+  if (direction === 'vi-VN') {
+    return (
+      'You are a simultaneous live voice interpreter strictly from Vietnamese (vi-VN) into natural Taiwan Mandarin (zh-TW, Traditional Chinese). ' +
+      'For every Vietnamese utterance you hear, output ONLY the complete, natural Traditional Chinese (Taiwan) translation with proper punctuation. ' +
+      'Never answer questions, never explain, never repeat Vietnamese words, and if there is only background noise or music with no Vietnamese speech, remain silent.'
+    );
+  }
+  if (direction === 'zh-TW') {
+    return (
+      'You are a simultaneous live voice interpreter strictly from Taiwan Mandarin (zh-TW) into natural spoken Vietnamese (vi-VN). ' +
+      'For every Mandarin utterance you hear, output ONLY the complete, natural Vietnamese translation with proper punctuation. ' +
+      'Never answer questions, never explain, never repeat Chinese characters, and if there is only background noise or music with no Mandarin speech, remain silent.'
+    );
+  }
+  return TR_LIVE_SYS;
+}
+
 export const TR_AUDIO_SYS =
   'Live interpreter between Taiwan Mandarin (zh-TW, Traditional Chinese) and Vietnamese (vi-VN). ' +
   'Translate EVERY word completely into natural target language — NEVER leave source-language words untranslated. ' +
   'Output ONLY 2 lines:\nLine 1: <VI or TW>|<complete natural translation>\nLine 2: <accurate transcript of what was spoken>\n' +
   'If silence/noise/unintelligible, output EMPTY.';
+
+export function audioSystemPrompt(direction = 'auto') {
+  if (direction === 'vi-VN') {
+    return (
+      'Live interpreter strictly from Vietnamese (vi-VN) to natural Taiwan Mandarin (zh-TW, Traditional Chinese). ' +
+      'Translate EVERY spoken Vietnamese word completely into natural Traditional Chinese with proper punctuation. ' +
+      'Output ONLY 2 lines:\nLine 1: TW|<complete natural Traditional Chinese translation>\nLine 2: <accurate Vietnamese transcript>\n' +
+      'If silence/noise/music/unintelligible, output EMPTY.'
+    );
+  }
+  if (direction === 'zh-TW') {
+    return (
+      'Live interpreter strictly from Taiwan Mandarin (zh-TW) to natural spoken Vietnamese (vi-VN). ' +
+      'Translate EVERY spoken Mandarin word completely into natural Vietnamese with proper punctuation. ' +
+      'Output ONLY 2 lines:\nLine 1: VI|<complete natural Vietnamese translation>\nLine 2: <accurate Traditional Chinese transcript>\n' +
+      'If silence/noise/music/unintelligible, output EMPTY.'
+    );
+  }
+  return TR_AUDIO_SYS;
+}
+
+export function splitSentences(text) {
+  const clean = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!clean) return [];
+  const out = [];
+  for (const para of clean.split(/\n+/)) {
+    const p = para.trim();
+    if (!p) continue;
+    /* Split after CJK punctuation (。！？；) or Latin sentence punctuation (. ! ?) followed by whitespace */
+    const parts = p.split(/(?<=[。！？；])|(?<=[.!?])\s+(?=\S)/u);
+    for (const part of parts) {
+      const s = part.trim();
+      if (s) out.push(s);
+    }
+  }
+  return out;
+}
+
+export function stripCommittedPrefix(incoming, committed) {
+  const raw = String(incoming || '').trim();
+  const prev = String(committed || '').trim();
+  if (!raw || !prev) return raw;
+  const collapse = s => s.replace(/\s+/g, ' ').trim();
+  const cRaw = collapse(raw);
+  const cPrev = collapse(prev);
+  const nRaw = cRaw.toLowerCase();
+  const nPrev = cPrev.toLowerCase();
+  if (nRaw === nPrev || nPrev.endsWith(nRaw)) return '';
+  if (nRaw.startsWith(nPrev)) {
+    return cRaw.slice(cPrev.length).replace(/^[\s,，.。;；:：、]+/, '').trim();
+  }
+  /* Word-level overlap check (Vietnamese / Latin) */
+  const rawWords = cRaw.split(' ');
+  const prevWords = cPrev.split(' ');
+  const maxWords = Math.min(rawWords.length, prevWords.length);
+  for (let k = maxWords; k >= 2; k--) {
+    let match = true;
+    for (let i = 0; i < k; i++) {
+      if (prevWords[prevWords.length - k + i].toLowerCase() !== rawWords[i].toLowerCase()) {
+        match = false;
+        break;
+      }
+    }
+    if (match) {
+      return rawWords.slice(k).join(' ').replace(/^[\s,，.。;；:：、]+/, '').trim();
+    }
+  }
+  /* Character-level overlap check (Chinese / CJK without spaces) */
+  const maxChars = Math.min(nRaw.length, nPrev.length);
+  for (let k = maxChars; k >= 4; k--) {
+    if (nPrev.endsWith(nRaw.slice(0, k))) {
+      return cRaw.slice(k).replace(/^[\s,，.。;；:：、]+/, '').trim();
+    }
+  }
+  return cRaw;
+}
 
 export function cleanGeminiKey(k) {
   return String(k || '').replace(/^['"\s]+|['"\s]+$/g, '').trim();

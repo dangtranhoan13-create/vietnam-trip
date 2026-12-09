@@ -87,8 +87,10 @@ export function createAudioEngine({ getRate, getMuted }) {
     return audioCtx;
   }
 
-  function unlock(primeSpeech = true) {
-    try { ensureContext(); } catch { }
+  function unlock(primeSpeech = true, needAudioCtx = false) {
+    if (needAudioCtx || primeSpeech) {
+      try { ensureContext(); } catch { }
+    }
     if (!primeSpeech) return;
     /* Only iOS Safari needs the silent utterance unlock; Android/Samsung TTS can emit an audible click/chime */
     const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
@@ -191,7 +193,11 @@ export function createAudioEngine({ getRate, getMuted }) {
   function stopAll() {
     clearTimeout(speakGuardTimer);
     stopPcm();
-    try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch { }
+    try {
+      if (typeof speechSynthesis !== 'undefined' && (speechSynthesis.speaking || speechSynthesis.pending)) {
+        speechSynthesis.cancel();
+      }
+    } catch { }
   }
 
   return { ensureContext, unlock, speak, playPcm24k, remainingPcmMs, stopPcm, stopAll };

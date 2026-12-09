@@ -1,7 +1,7 @@
 /* Adapter 3: Gemini HTTP SSE Streaming Fallback + Hedged Race + Model Cooldown + Text Translate. */
 import {
   GEMINI_HTTP_MODELS,
-  TR_AUDIO_SYS,
+  audioSystemPrompt,
   cleanGeminiKey,
   extractGeminiText,
   parseLine1,
@@ -247,7 +247,7 @@ export function createGeminiHttpAdapter({ getKey, fetchImpl = fetch, backendTran
       { inline_data: { mime_type: cleanMime, data: b64 } },
       { text: 'Interpret.' },
     ], {
-      system: TR_AUDIO_SYS,
+      system: audioSystemPrompt(hooks.direction || 'auto'),
       trackAbort: true,
       stream: true,
       maxOutputTokens: 160,

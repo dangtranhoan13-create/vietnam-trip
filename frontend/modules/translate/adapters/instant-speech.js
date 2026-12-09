@@ -1,10 +1,12 @@
 /* Adapter 1: Instant Live Speech (Browser SpeechRecognition + Google Translate / MyMemory).
- * - Uses continuous recognition (`rec.continuous = true`) to prevent repeated noisy Android start chimes.
- * - Streams live translated target text immediately onto the big screen (debounced while speaking + instant on final).
+ * Used when no Gemini API key is configured.
+ * - Uses continuous recognition (`rec.continuous = true`) and strips Android Chrome's cumulative
+ *   transcript prefix so every sentence translates cleanly on its own (never growing into a wall of text).
+ * - Streams live translated target text immediately onto the sentence feed (debounced while speaking + instant on final).
  * - Stays strictly locked to the selected direction until the user toggles the direction switch.
- * - When Speaker is OFF (Text-Only), never pauses or restarts recognition (zero beeps, pure live captions).
+ * - When Speaker is OFF (Text-Only), keeps continuous recognition open without unnecessary restarts.
  */
-import { oppositeLang } from '../parsers.js';
+import { oppositeLang, stripCommittedPrefix } from '../parsers.js';
 import { speechRecClass } from '../audio-codec.js';
 
 export async function translateFree(text, srcLang, tgtLang, { fetchImpl = fetch } = {}) {
@@ -49,6 +51,8 @@ export function createInstantSpeechAdapter({
   let speakingNow = false;
   let lastInterimSrc = '';
   let lastFinalIndex = -1;
+  let committedSrc = '';
+  let emptyEnds = 0;
 
   function clearTimers() {
     clearTimeout(resumeTimer);
@@ -71,6 +75,8 @@ export function createInstantSpeechAdapter({
     active = false;
     speakingNow = false;
     sessionSeq++;
+    committedSrc = '';
+    emptyEnds = 0;
     clearTimers();
     stopRecogOnly();
     audio.stopAll();
@@ -102,13 +108,13 @@ export function createInstantSpeechAdapter({
 
   async function translateInterim(text, mySeq) {
     if (!active || mySeq !== sessionSeq || speakingNow) return;
-    const clean = text.trim();
-    if (!clean || clean === lastInterimSrc) return;
-    lastInterimSrc = clean;
+    const delta = stripCommittedPrefix(text, committedSrc);
+    if (!delta || delta === lastInterimSrc) return;
+    lastInterimSrc = delta;
     const srcLang = activeLang;
     const tgtLang = oppositeLang(srcLang);
     try {
-      const out = await translateFn(clean, srcLang, tgtLang);
+      const out = await translateFn(delta, srcLang, tgtLang);
       if (!active || mySeq !== sessionSeq || speakingNow) return;
       if (out && onLiveTarget) onLiveTarget(out, { isFinal: false, tgtLang });
     } catch { }
@@ -116,8 +122,10 @@ export function createInstantSpeechAdapter({
 
   async function finalizeUtterance(spoken, mySeq) {
     if (!active || mySeq !== sessionSeq) return;
-    const clean = spoken.trim();
-    if (!clean) return;
+    const delta = stripCommittedPrefix(spoken, committedSrc);
+    if (!delta) return;
+    committedSrc = (committedSrc ? committedSrc + ' ' + delta : delta).slice(-600);
+    emptyEnds = 0;
     const srcLang = activeLang;
     const tgtLang = oppositeLang(srcLang);
     const shouldSpeak = !getMuted();
@@ -126,11 +134,11 @@ export function createInstantSpeechAdapter({
     onPhase('translating');
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     try {
-      const out = await translateFn(clean, srcLang, tgtLang);
+      const out = await translateFn(delta, srcLang, tgtLang);
       if (!active || mySeq !== sessionSeq) return;
       const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
       if (onLiveTarget) onLiveTarget(out, { isFinal: true, tgtLang });
-      onTurn({ srcLang, srcText: clean, tgtLang, tgtText: out, ms });
+      onTurn({ srcLang, srcText: delta, tgtLang, tgtText: out, ms });
 
       if (shouldSpeak) {
         /* Pause recognition only while speaking aloud to avoid echo loop */
@@ -146,9 +154,10 @@ export function createInstantSpeechAdapter({
           stop();
         }
       } else {
-        /* Speaker OFF (Text-Only): keep continuous recognition running with zero restarts & zero chimes */
+        /* Speaker OFF (Text-Only): keep continuous recognition running without unnecessary restarts */
         if (getContinuous()) {
-          onPhase('listening');
+          if (recog) onPhase('listening');
+          else resumeTimer = setTimeout(() => beginSession(mySeq), 350);
         } else {
           stop();
         }
@@ -176,11 +185,15 @@ export function createInstantSpeechAdapter({
     rec.maxAlternatives = 1;
     lastFinalIndex = -1;
     lastInterimSrc = '';
+    committedSrc = '';
     let pendingInterim = '';
+    let hadResultThisSession = false;
     onPhase('listening');
 
     rec.onresult = ev => {
       if (!active || mySeq !== sessionSeq || speakingNow) return;
+      hadResultThisSession = true;
+      emptyEnds = 0;
       let newFinal = '';
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -189,19 +202,23 @@ export function createInstantSpeechAdapter({
         if (res.isFinal) {
           if (i > lastFinalIndex) {
             lastFinalIndex = i;
-            newFinal += txt;
+            newFinal += (newFinal ? ' ' : '') + txt;
           }
         } else {
-          interim += txt;
+          interim += (interim ? ' ' : '') + txt;
         }
       }
       pendingInterim = interim.trim();
-      if (newFinal.trim()) {
-        finalizeUtterance(newFinal.trim(), mySeq);
+      const cleanedFinal = newFinal.trim();
+      if (cleanedFinal) {
+        finalizeUtterance(cleanedFinal, mySeq);
       } else if (pendingInterim) {
-        onPhase('hearing');
-        clearTimeout(interimTimer);
-        interimTimer = setTimeout(() => translateInterim(pendingInterim, mySeq), 260);
+        const delta = stripCommittedPrefix(pendingInterim, committedSrc);
+        if (delta) {
+          onPhase('hearing');
+          clearTimeout(interimTimer);
+          interimTimer = setTimeout(() => translateInterim(pendingInterim, mySeq), 260);
+        }
       }
     };
 
@@ -224,9 +241,16 @@ export function createInstantSpeechAdapter({
         finalizeUtterance(txt, mySeq);
         return;
       }
+      if (!hadResultThisSession) {
+        emptyEnds++;
+        /* Stop after repeated empty timeouts instead of endlessly looping Android start chimes */
+        if (emptyEnds >= 2) {
+          stop();
+          return;
+        }
+      }
       if (getContinuous()) {
-        /* Gentle restart only if OS closed the continuous stream (e.g. after long silence) */
-        resumeTimer = setTimeout(() => beginSession(mySeq), 350);
+        resumeTimer = setTimeout(() => beginSession(mySeq), 450);
       } else {
         stop();
       }

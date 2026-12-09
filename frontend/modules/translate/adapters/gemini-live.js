@@ -1,7 +1,8 @@
-/* Adapter 2: Gemini Live Real-Time WebSocket (BidiGenerateContent, ~0.7s).
- * Streams 16kHz PCM audio live while you talk and plays native 24kHz PCM replies gaplessly.
+/* Adapter 2: Gemini Live Real-Time WebSocket (BidiGenerateContent, ~0.5-0.7s).
+ * Uses raw getUserMedia PCM streaming (100% silent on Android — zero SpeechRecognizer beep/tick).
+ * Supports both Auto-Detect (TW <-> VN) and Direction-Locked Big Screen mode (VN -> TW or TW -> VN).
  */
-import { GEMINI_LIVE_MODEL, TR_LIVE_SYS, detectTextLang, oppositeLang } from '../parsers.js';
+import { GEMINI_LIVE_MODEL, detectTextLang, liveSystemPrompt, oppositeLang } from '../parsers.js';
 import { floatToPcm16Base64 } from '../audio-codec.js';
 
 export function createGeminiLiveAdapter({
@@ -9,8 +10,10 @@ export function createGeminiLiveAdapter({
   getKey,
   getPauseMs,
   getContinuous,
+  getMuted = () => false,
   onPhase,
   onInterim,
+  onLiveTarget = null,
   onLevel,
   onTurn,
   onFallback,
@@ -25,17 +28,46 @@ export function createGeminiLiveAdapter({
   let silentGain = null;
   let setupTimer = null;
   let resumeTimer = null;
+  let stallTimer = null;
   let inText = '';
   let outText = '';
   let hadOutput = false;
   let lastSpeechAt = 0;
   let turnLatency = 0;
   let active = false;
+  let activeDirection = 'auto';
+
+  function clearStallTimer() {
+    clearTimeout(stallTimer);
+    stallTimer = null;
+  }
+
+  function armStallTimer(sock) {
+    clearStallTimer();
+    stallTimer = setTimeout(() => {
+      if (!active || ws !== sock) return;
+      muteSend = false;
+      hadOutput = false;
+      inText = '';
+      outText = '';
+      onInterim('');
+      onPhase('listening');
+    }, 12000);
+  }
+
+  function resolveLangs(text) {
+    if (activeDirection === 'vi-VN' || activeDirection === 'zh-TW') {
+      return { srcLang: activeDirection, tgtLang: oppositeLang(activeDirection) };
+    }
+    const tgtLang = detectTextLang(text);
+    return { srcLang: oppositeLang(tgtLang), tgtLang };
+  }
 
   function close() {
     active = false;
     clearTimeout(setupTimer);
     clearTimeout(resumeTimer);
+    clearStallTimer();
     ready = false;
     muteSend = false;
     inText = '';
@@ -67,6 +99,7 @@ export function createGeminiLiveAdapter({
   function interruptAndListen() {
     if (!active || !ws || !ready) return false;
     clearTimeout(resumeTimer);
+    clearStallTimer();
     audio.stopPcm();
     muteSend = false;
     inText = '';
@@ -75,7 +108,7 @@ export function createGeminiLiveAdapter({
     lastSpeechAt = 0;
     turnLatency = 0;
     onInterim('');
-    onPhase('listening', 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN');
+    onPhase('listening', activeDirection === 'auto' ? 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN' : '');
     return true;
   }
 
@@ -84,11 +117,12 @@ export function createGeminiLiveAdapter({
     muteSend = true;
     lastSpeechAt = performance.now();
     try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch { }
+    armStallTimer(ws);
     onPhase('translating');
     return true;
   }
 
-  function start(sourceNode, audioCtx) {
+  function start(sourceNode, audioCtx, opts = {}) {
     const key = getKey();
     if (!key || !WebSocketImpl || !audioCtx || typeof audioCtx.createScriptProcessor !== 'function') {
       onFallback();
@@ -96,8 +130,9 @@ export function createGeminiLiveAdapter({
     }
     close();
     active = true;
+    activeDirection = opts.direction === 'vi-VN' || opts.direction === 'zh-TW' ? opts.direction : 'auto';
     muteSend = true;
-    onPhase('listening', 'Connecting Live AI…');
+    onPhase('listening', activeDirection === 'auto' ? 'Connecting Live AI…' : '');
 
     const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(key)}`;
     let sock;
@@ -112,7 +147,7 @@ export function createGeminiLiveAdapter({
     };
 
     setupTimer = setTimeout(() => {
-      if (!ready && active) fallbackNow('Live stream slow — switched to standard Auto mode');
+      if (!ready && active) fallbackNow('Live stream slow — switched to silent backup mode');
     }, 5000);
 
     sock.onopen = () => {
@@ -125,11 +160,11 @@ export function createGeminiLiveAdapter({
               responseModalities: ['AUDIO'],
               thinkingConfig: { thinkingLevel: 'MINIMAL' },
             },
-            systemInstruction: { parts: [{ text: TR_LIVE_SYS }] },
+            systemInstruction: { parts: [{ text: liveSystemPrompt(activeDirection) }] },
             realtimeInputConfig: {
               automaticActivityDetection: {
                 disabled: false,
-                silenceDurationMs: getPauseMs() <= 650 ? 500 : 950,
+                silenceDurationMs: getPauseMs() <= 650 ? 450 : 900,
               },
             },
             outputAudioTranscription: {},
@@ -157,7 +192,11 @@ export function createGeminiLiveAdapter({
         try {
           proc = audioCtx.createScriptProcessor(2048, 1, 1);
           silentGain = audioCtx.createGain();
-          silentGain.gain.value = 0;
+          if (silentGain.gain && typeof silentGain.gain.setValueAtTime === 'function') {
+            silentGain.gain.setValueAtTime(0, audioCtx.currentTime || 0);
+          } else {
+            silentGain.gain.value = 0;
+          }
           sourceNode.connect(proc);
           proc.connect(silentGain);
           silentGain.connect(audioCtx.destination);
@@ -171,7 +210,7 @@ export function createGeminiLiveAdapter({
             onLevel(Math.min(1, rms * 7));
             if (rms > 0.025) {
               lastSpeechAt = performance.now();
-              onPhase('hearing', 'Hearing live… pause to translate');
+              onPhase('hearing', activeDirection === 'auto' ? 'Hearing live… pause to translate' : '');
             }
             try {
               const b64 = floatToPcm16Base64(inp, audioCtx.sampleRate);
@@ -182,22 +221,38 @@ export function createGeminiLiveAdapter({
           fallbackNow();
           return;
         }
-        onPhase('listening', 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN');
+        onPhase('listening', activeDirection === 'auto' ? 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN' : '');
         return;
       }
 
       const sc = data.serverContent;
       if (!sc) return;
 
+      if (sc.interrupted) {
+        clearStallTimer();
+        inText = '';
+        outText = '';
+        hadOutput = false;
+        muteSend = false;
+        onInterim('');
+        onPhase('listening');
+        return;
+      }
+
       if (sc.inputTranscription && sc.inputTranscription.text) inText += sc.inputTranscription.text;
       if (sc.outputTranscription && sc.outputTranscription.text) {
         outText += sc.outputTranscription.text;
-        onInterim(outText.trim());
+        const trimmed = outText.trim();
+        onInterim(trimmed);
+        const { tgtLang } = resolveLangs(trimmed);
+        if (trimmed && onLiveTarget) onLiveTarget(trimmed, { isFinal: false, tgtLang });
         if (!hadOutput) {
           hadOutput = true;
           muteSend = true;
+          armStallTimer(sock);
           turnLatency = lastSpeechAt ? Math.max(150, Math.min(9900, performance.now() - lastSpeechAt)) : 0;
-          onPhase('speaking', 'Speaking live translation…');
+          if (getMuted()) onPhase('translating');
+          else onPhase('speaking', 'Speaking live translation…');
         }
       }
       const parts = sc.modelTurn && sc.modelTurn.parts;
@@ -207,14 +262,17 @@ export function createGeminiLiveAdapter({
             if (!hadOutput) {
               hadOutput = true;
               muteSend = true;
+              armStallTimer(sock);
               turnLatency = lastSpeechAt ? Math.max(150, Math.min(9900, performance.now() - lastSpeechAt)) : 0;
-              onPhase('speaking', 'Speaking live translation…');
+              if (getMuted()) onPhase('translating');
+              else onPhase('speaking', 'Speaking live translation…');
             }
-            audio.playPcm24k(p.inlineData.data);
+            if (!getMuted()) audio.playPcm24k(p.inlineData.data);
           }
         }
       }
       if (sc.turnComplete) {
+        clearStallTimer();
         const finalOut = outText.trim();
         const finalIn = inText.trim();
         const ms = turnLatency || 0;
@@ -224,32 +282,34 @@ export function createGeminiLiveAdapter({
         turnLatency = 0;
         onInterim('');
         if (finalOut) {
-          const tgtLang = detectTextLang(finalOut);
-          onTurn({ srcLang: oppositeLang(tgtLang), srcText: finalIn || '(live voice)', tgtLang, tgtText: finalOut, ms });
+          const { srcLang, tgtLang } = resolveLangs(finalOut);
+          onTurn({ srcLang, srcText: finalIn || '(live voice)', tgtLang, tgtText: finalOut, ms });
         }
-        const remMs = audio.remainingPcmMs();
+        const remMs = getMuted() ? 0 : audio.remainingPcmMs();
+        const resumeDelay = getMuted() ? 60 : (remMs + 220);
         clearTimeout(resumeTimer);
         resumeTimer = setTimeout(() => {
           if (!active || ws !== sock) return;
           if (getContinuous()) {
             muteSend = false;
             lastSpeechAt = 0;
-            onPhase('listening', 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN');
+            onPhase('listening', activeDirection === 'auto' ? 'Live ⚡ speak 🇹🇼 TW or 🇻🇳 VN' : '');
           } else {
             close();
             onStopped();
           }
-        }, remMs + 240);
+        }, resumeDelay);
       }
     };
 
     sock.onerror = () => {
-      if (!ready) fallbackNow('Live stream unavailable — using standard Auto mode');
+      if (!ready) fallbackNow('Live stream unavailable — using silent backup mode');
     };
 
     sock.onclose = ev => {
       if (!active || ws !== sock) return;
       clearTimeout(setupTimer);
+      clearStallTimer();
       if (!ready) {
         const reason = (ev && ev.reason) || '';
         if (/api[_\s-]*key|permission|invalid/i.test(reason) || ev.code === 1008) {
@@ -257,12 +317,12 @@ export function createGeminiLiveAdapter({
           onFatalKey('Gemini API key rejected — check your key at aistudio.google.com/api-keys');
           return;
         }
-        fallbackNow('Live stream unavailable — using standard Auto mode');
+        fallbackNow('Live stream unavailable — using silent backup mode');
         return;
       }
       if (getContinuous()) {
         ready = false;
-        resumeTimer = setTimeout(() => { if (active) start(sourceNode, audioCtx); }, 300);
+        resumeTimer = setTimeout(() => { if (active) start(sourceNode, audioCtx, { direction: activeDirection }); }, 300);
       } else {
         close();
         onStopped();
@@ -278,5 +338,6 @@ export function createGeminiLiveAdapter({
     interruptAndListen,
     isActive: () => active,
     isReady: () => ready,
+    getDirection: () => activeDirection,
   };
 }
